@@ -1,3 +1,4 @@
+// GET /api/health 
 // This gives us a simple endpoint to test whether the backend is working.
 
 import { Router } from 'express';

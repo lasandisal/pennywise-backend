@@ -1,3 +1,5 @@
+// entry point, like main() + @SpringBootApplication
+
 import 'dotenv/config'
 import app from './app.js'
 import { connectToDatabase } from './config/database.js';
