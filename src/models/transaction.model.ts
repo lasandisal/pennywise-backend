@@ -7,6 +7,7 @@ import mongoose, {Schema, type Document} from "mongoose";
 export type TransactionType = 'income' | 'expense';
 
 export interface ITransaction extends Document {
+  userId: mongoose.Types.ObjectId
   type: TransactionType;
   amountMinor: number;
   currency: string;
@@ -19,6 +20,12 @@ export interface ITransaction extends Document {
 
 const transactionSchema = new Schema<ITransaction>(
   {
+    userId: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      index: true,
+    },
     type: {
       type: String,
       enum: ['income', 'expense'],

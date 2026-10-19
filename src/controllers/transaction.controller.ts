@@ -13,11 +13,35 @@ import {
   transactionQuerySchema,
 } from '../validators/transaction.validator.js'
 
-function sendValidationError(res: Response, message: string) {
-  return res.status(400).json({
+function sendError(res: Response, status: number, message: string) {
+  return res.status(status).json({
     success: false,
     message,
   })
+}
+
+function sendValidationError(res: Response, message: string) {
+  return sendError(res, 400, message)
+}
+
+// requireAuth already verified the token, but checking here is belt-and-braces: it
+// narrows req.userId for TypeScript and guarantees the service is never called without
+// an owner, so no query can ever run unscoped.
+function sendMissingUser(res: Response): null {
+  sendError(res, 401, 'Authentication required')
+  return null
+}
+
+// Express types a route param as string | string[], so narrow it before it reaches the service.
+function getTransactionId(req: Request, res: Response): string | null {
+  const { id } = req.params
+
+  if (typeof id !== 'string' || id.length === 0) {
+    sendValidationError(res, 'Transaction ID is required')
+    return null
+  }
+
+  return id
 }
 
 export async function createTransactionController(
@@ -26,6 +50,10 @@ export async function createTransactionController(
   next: NextFunction,
 ) {
   try {
+    if (!req.userId) {
+      return sendMissingUser(res)
+    }
+
     const result = createTransactionSchema.safeParse(req.body)
 
     if (!result.success) {
@@ -35,7 +63,11 @@ export async function createTransactionController(
       )
     }
 
-    const transaction = await createTransaction(result.data)
+    // userId comes from the verified token only -- never from result.data.
+    const transaction = await createTransaction({
+      ...result.data,
+      userId: req.userId,
+    })
 
     return res.status(201).json({
       success: true,
@@ -52,6 +84,10 @@ export async function listTransactionsController(
   next: NextFunction,
 ) {
   try {
+    if (!req.userId) {
+      return sendMissingUser(res)
+    }
+
     const result = transactionQuerySchema.safeParse(req.query)
 
     if (!result.success) {
@@ -70,7 +106,10 @@ export async function listTransactionsController(
       )
     }
 
-    const resultData = await listTransactions(result.data)
+    const resultData = await listTransactions({
+      ...result.data,
+      userId: req.userId,
+    })
 
     return res.status(200).json({
       success: true,
@@ -87,24 +126,20 @@ export async function getTransactionController(
   next: NextFunction,
 ) {
   try {
-    const id = req.params.id
+    if (!req.userId) {
+      return sendMissingUser(res)
+    }
+
+    const id = getTransactionId(req, res)
 
     if (!id) {
-      return sendValidationError(res, 'Transaction ID is required')
+      return
     }
 
-    const rawId = req.params.id
-    if (typeof rawId !== 'string') {
-      return sendValidationError(res, 'Transaction ID is required')
-    }
-    
-    const transaction = await getTransactionById(rawId)
+    const transaction = await getTransactionById(id, req.userId)
 
     if (!transaction) {
-      return res.status(404).json({
-        success: false,
-        message: 'Transaction not found',
-      })
+      return sendError(res, 404, 'Transaction not found')
     }
 
     return res.status(200).json({
@@ -122,10 +157,14 @@ export async function updateTransactionController(
   next: NextFunction,
 ) {
   try {
-    const id = req.params.id
+    if (!req.userId) {
+      return sendMissingUser(res)
+    }
+
+    const id = getTransactionId(req, res)
 
     if (!id) {
-      return sendValidationError(res, 'Transaction ID is required')
+      return
     }
 
     const result = updateTransactionSchema.safeParse(req.body)
@@ -137,13 +176,10 @@ export async function updateTransactionController(
       )
     }
 
-    const transaction = await updateTransaction(id, result.data)
+    const transaction = await updateTransaction(id, req.userId, result.data)
 
     if (!transaction) {
-      return res.status(404).json({
-        success: false,
-        message: 'Transaction not found',
-      })
+      return sendError(res, 404, 'Transaction not found')
     }
 
     return res.status(200).json({
@@ -161,19 +197,20 @@ export async function deleteTransactionController(
   next: NextFunction,
 ) {
   try {
-    const id = req.params.id
-
-    if (!id) {
-      return sendValidationError(res, 'Transaction ID is required')
+    if (!req.userId) {
+      return sendMissingUser(res)
     }
 
-    const transaction = await deleteTransaction(id)
+    const id = getTransactionId(req, res)
+
+    if (!id) {
+      return
+    }
+
+    const transaction = await deleteTransaction(id, req.userId)
 
     if (!transaction) {
-      return res.status(404).json({
-        success: false,
-        message: 'Transaction not found',
-      })
+      return sendError(res, 404, 'Transaction not found')
     }
 
     return res.status(204).send()

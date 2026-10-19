@@ -7,8 +7,14 @@ import {
   updateTransactionController,
   deleteTransactionController,
 } from '../controllers/transaction.controller.js'
+import { requireAuth } from '../middleware/auth.middleware.js'
+
 
 const router = Router()
+
+// The whole ledger is private. requireAuth verifies the bearer token and sets req.userId,
+// so the owner always comes from the verified JWT -- never from a body or query value.
+router.use(requireAuth)
 
 router
   .route('/')

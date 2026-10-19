@@ -7,6 +7,7 @@ import helmet from 'helmet';
 import healthRoutes from './routes/health.routes';
 import transactionRoutes from './routes/transaction.routes';
 import { errorHandler } from './middleware/error.middleware.js'
+import authRoutes from './routes/auth.routes.js'
 
 const app = express();
 
@@ -20,6 +21,7 @@ app.use(
 
 app.use(express.json({ limit: '10kb'}));
 
+app.use('/api/auth', authRoutes)
 app.use('/api/health', healthRoutes);
 app.use('/api/transactions', transactionRoutes)
 

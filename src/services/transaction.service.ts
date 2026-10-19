@@ -1,6 +1,11 @@
 // the actual CRUD logic against MongoDB
+//
+// OWNERSHIP RULE: every read, update and delete is filtered by userId, so one user can
+// never see or touch another user's entries. The userId always comes from the verified
+// request -- never from the request body -- so a client cannot claim an entry it did
+// not create.
 
-import mongoose from 'mongoose';
+import mongoose, { type QueryFilter } from 'mongoose'
 import {
   Transaction,
   type ITransaction,
@@ -8,6 +13,7 @@ import {
 } from '../models/transaction.model.js'
 
 interface TransactionFilters {
+  userId: string
   type?: TransactionType
   category?: string
   from?: string
@@ -17,6 +23,7 @@ interface TransactionFilters {
 }
 
 interface CreateTransactionData {
+  userId: string
   type: TransactionType
   amountMinor: number
   currency: string
@@ -25,35 +32,66 @@ interface CreateTransactionData {
   date: Date
 }
 
-type UpdateTransactionData = Partial<CreateTransactionData>
+// userId is deliberately excluded: on an update, ownership is decided by the token,
+// never by the payload, so an entry can never be handed to a different user.
+type UpdateTransactionData = Partial<Omit<CreateTransactionData, 'userId'>>
 
-export async function createTransaction(
-  data: CreateTransactionData,
-): Promise<ITransaction> {
-  return Transaction.create(data)
+function ownedTransactionQuery(
+  id: string,
+  userId: string,
+): QueryFilter<ITransaction> | null {
+  if (
+    !mongoose.isValidObjectId(id) ||
+    !mongoose.isValidObjectId(userId)
+  ) {
+    return null
+  }
+
+  return {
+    _id: id,
+    userId: new mongoose.Types.ObjectId(userId),
+  }
+}
+
+export async function createTransaction(data: CreateTransactionData) {
+  if (!mongoose.isValidObjectId(data.userId)) {
+    throw new Error('createTransaction requires a valid userId')
+  }
+
+  return Transaction.create({
+    ...data,
+    userId: new mongoose.Types.ObjectId(data.userId),
+  })
 }
 
 export async function listTransactions(filters: TransactionFilters) {
-  const query: FilterQuery<ITransaction> = {}
-
-  if (filters.type) {
-    query.type = filters.type
+  // An unusable owner matches nothing rather than throwing a BSONError into a 500.
+  if (!mongoose.isValidObjectId(filters.userId)) {
+    return {
+      items: [] as ITransaction[],
+      pagination: {
+        page: filters.page,
+        limit: filters.limit,
+        total: 0,
+        totalPages: 0,
+      },
+    }
   }
 
-  if (filters.category) {
-    query.category = filters.category
+  const query: QueryFilter<ITransaction> = {
+    userId: new mongoose.Types.ObjectId(filters.userId),
   }
+
+  if (filters.type) query.type = filters.type
+  if (filters.category) query.category = filters.category
 
   if (filters.from || filters.to) {
-    query.date = {}
+    const dateCondition: { $gte?: Date; $lte?: Date } = {}
 
-    if (filters.from) {
-      query.date.$gte = new Date(filters.from)
-    }
+    if (filters.from) dateCondition.$gte = new Date(filters.from)
+    if (filters.to) dateCondition.$lte = new Date(filters.to)
 
-    if (filters.to) {
-      query.date.$lte = new Date(filters.to)
-    }
+    query.date = dateCondition
   }
 
   const skip = (filters.page - 1) * filters.limit
@@ -64,7 +102,6 @@ export async function listTransactions(filters: TransactionFilters) {
       .skip(skip)
       .limit(filters.limit)
       .exec(),
-
     Transaction.countDocuments(query),
   ])
 
@@ -79,36 +116,31 @@ export async function listTransactions(filters: TransactionFilters) {
   }
 }
 
-export async function getTransactionById(id: string) {
-  if (!mongoose.isValidObjectId(id)) {
-    return null
-  }
+export async function getTransactionById(id: string, userId: string) {
+  const query = ownedTransactionQuery(id, userId)
+  if (!query) return null
 
-  return Transaction.findById(id).exec()
+  return Transaction.findOne(query).exec()
 }
 
 export async function updateTransaction(
   id: string,
+  userId: string,
   data: UpdateTransactionData,
 ) {
-  if (!mongoose.isValidObjectId(id)) {
-    return null
-  }
+  const query = ownedTransactionQuery(id, userId)
+  if (!query) return null
 
-  return Transaction.findByIdAndUpdate(
-    id,
+  return Transaction.findOneAndUpdate(
+    query,
     { $set: data },
-    {
-      new: true,
-      runValidators: true,
-    },
+    { new: true, runValidators: true },
   ).exec()
 }
 
-export async function deleteTransaction(id: string) {
-  if (!mongoose.isValidObjectId(id)) {
-    return null
-  }
+export async function deleteTransaction(id: string, userId: string) {
+  const query = ownedTransactionQuery(id, userId)
+  if (!query) return null
 
-  return Transaction.findByIdAndDelete(id).exec()
+  return Transaction.findOneAndDelete(query).exec()
 }
