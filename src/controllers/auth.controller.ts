@@ -1,5 +1,5 @@
-
 import type { RequestHandler } from 'express'
+
 import {
   registerSchema,
   loginSchema,
@@ -7,14 +7,59 @@ import {
 import {
   registerUser,
   loginUser,
+  createAccessToken,
 } from '../services/auth.service.js'
+import {
+  REFRESH_COOKIE,
+  clearRefreshCookie,
+  revokeAllForUser,
+  revokeSession,
+  rotateSession,
+  setRefreshCookie,
+  startSession,
+} from '../services/refresh.service.js'
 import { User } from '../models/user.model.js'
 
-export const registerController: RequestHandler = async (
-  req,
-  res,
-  next,
-) => {
+/**
+ * Read the refresh cookie straight off the header.
+ *
+ * Hand-parsing one cookie is a few lines and keeps a dependency out of the project;
+ * reaching for cookie-parser would mean trusting a parser with every cookie the app
+ * ever receives.
+ */
+function readRefreshCookie(header: string | undefined): string | null {
+  if (!header) return null
+
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=')
+
+    if (name === REFRESH_COOKIE) {
+      return decodeURIComponent(rest.join('=')) || null
+    }
+  }
+
+  return null
+}
+
+/** Turns a service error carrying a statusCode into the right response. */
+function sendServiceError(
+  res: Parameters<RequestHandler>[1],
+  error: unknown,
+) {
+  const known = error as { statusCode?: number; message?: string }
+
+  if (known.statusCode === 400 || known.statusCode === 401 || known.statusCode === 403) {
+    res.status(known.statusCode).json({
+      success: false,
+      message: known.message,
+    })
+    return true
+  }
+
+  return false
+}
+
+export const registerController: RequestHandler = async (req, res, next) => {
   const parsed = registerSchema.safeParse(req.body)
 
   if (!parsed.success) {
@@ -27,41 +72,21 @@ export const registerController: RequestHandler = async (
 
   try {
     const result = await registerUser(parsed.data)
+    const session = await startSession(result.user.id)
+
+    setRefreshCookie(res, session.token, session.expiresAt)
 
     res.status(201).json({
       success: true,
       data: result,
     })
   } catch (error) {
-    const mongoError = error as { code?: number }
-
-    if (mongoError.code === 11000) {
-      res.status(409).json({
-        success: false,
-        message: 'An account with this email already exists',
-      })
-      return
-    }
-
-    const knownError = error as { statusCode?: number; message?: string }
-
-    if (knownError.statusCode === 400 || knownError.statusCode === 409) {
-      res.status(knownError.statusCode).json({
-        success: false,
-        message: knownError.message,
-      })
-      return
-    }
-
+    if (sendServiceError(res, error)) return
     next(error)
   }
 }
 
-export const loginController: RequestHandler = async (
-  req,
-  res,
-  next,
-) => {
+export const loginController: RequestHandler = async (req, res, next) => {
   const parsed = loginSchema.safeParse(req.body)
 
   if (!parsed.success) {
@@ -74,32 +99,120 @@ export const loginController: RequestHandler = async (
 
   try {
     const result = await loginUser(parsed.data)
+    const session = await startSession(result.user.id)
+
+    setRefreshCookie(res, session.token, session.expiresAt)
 
     res.status(200).json({
       success: true,
       data: result,
     })
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message === 'Invalid email or password'
-    ) {
-      res.status(401).json({
-        success: false,
-        message: 'Invalid email or password',
-      })
-      return
-    }
-
+    if (sendServiceError(res, error)) return
     next(error)
   }
 }
 
-export const currentUserController: RequestHandler = async (
-  req,
-  res,
-  next,
-) => {
+/**
+ * Exchanges a refresh cookie for a fresh access token, rotating the cookie.
+ *
+ * Deliberately UNAUTHENTICATED: the cookie is the proof. The old token is revoked as
+ * part of the exchange, so it cannot be replayed — and if it is, every session for
+ * that user is cut.
+ */
+export const refreshController: RequestHandler = async (req, res, next) => {
+  const token = readRefreshCookie(req.headers.cookie)
+
+  if (!token) {
+    res.status(401).json({
+      success: false,
+      message: 'No refresh token supplied',
+    })
+    return
+  }
+
+  try {
+    const session = await rotateSession(token)
+
+    // The rotation already proved the session is live, but the user record is re-read
+    // rather than trusted from the token, so a disabled account cannot keep refreshing
+    // on the strength of an older signature.
+    const user = await User.findById(session.userId)
+      .select('name email role status')
+      .lean()
+      .exec()
+
+    if (!user || user.status === 'disabled') {
+      clearRefreshCookie(res)
+      res.status(401).json({
+        success: false,
+        message: 'Account is no longer available',
+      })
+      return
+    }
+
+    setRefreshCookie(res, session.token, session.expiresAt)
+
+    res.status(200).json({
+      success: true,
+      data: {
+        token: createAccessToken(session.userId),
+        user: {
+          id: String(user._id),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+        },
+      },
+    })
+  } catch (error) {
+    if (sendServiceError(res, error)) {
+      clearRefreshCookie(res)
+      return
+    }
+    next(error)
+  }
+}
+
+/** Revokes the session behind the supplied cookie and clears it. */
+export const logoutController: RequestHandler = async (req, res, next) => {
+  const token = readRefreshCookie(req.headers.cookie)
+
+  try {
+    if (token) {
+      await revokeSession(token)
+    }
+
+    clearRefreshCookie(res)
+
+    // Always 204: logging out twice, or without a cookie, is still a successful logout.
+    res.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+}
+
+/** Signs the user out everywhere — every device, every session. */
+export const logoutAllController: RequestHandler = async (req, res, next) => {
+  if (!req.userId) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication required',
+    })
+    return
+  }
+
+  try {
+    await revokeAllForUser(req.userId)
+    clearRefreshCookie(res)
+
+    res.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const currentUserController: RequestHandler = async (req, res, next) => {
   try {
     if (!req.userId) {
       res.status(401).json({
@@ -110,7 +223,7 @@ export const currentUserController: RequestHandler = async (
     }
 
     const user = await User.findById(req.userId)
-      .select('name email createdAt')
+      .select('name email role status createdAt')
       .lean()
       .exec()
 
