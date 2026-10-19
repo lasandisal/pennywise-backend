@@ -337,9 +337,9 @@ export async function parseReceiptImage(
       },
       body: JSON.stringify({
         model,
-        // json_object keeps the reply parseable, which is most of what makes the
-        // extraction resilient to a model having a chatty moment.
-        response_format: { type: 'json_object' },
+        // response_format: json_object is intentionally omitted — Gemini's
+        // OpenAI-compatible endpoint does not support it alongside image inputs.
+        // extractJson() handles plain text, fenced blocks, and embedded JSON.
         temperature: 0,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
