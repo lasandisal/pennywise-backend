@@ -2,24 +2,18 @@ import type { RequestHandler, Response } from 'express'
 import mongoose from 'mongoose'
 import jwt, { type JwtPayload } from 'jsonwebtoken'
 
-// Express does not know about the authenticated user yet, so teach it about req.userId.
-// Declared once here; every request that passes requireAuth has it set.
+import { getJwtSecret } from '../config/env.js'
+import { User, type UserRole } from '../models/user.model.js'
+
+// Express does not know about the authenticated user yet, so teach it about the
+// attributes requireAuth guarantees. Declared once here.
 declare global {
   namespace Express {
     interface Request {
       userId?: string
+      userRole?: UserRole
     }
   }
-}
-
-function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET
-
-  if (!secret || secret.length < 32) {
-    throw new Error('JWT_SECRET must be configured with a strong secret')
-  }
-
-  return secret
 }
 
 function sendUnauthorized(res: Response, message: string) {
@@ -30,12 +24,18 @@ function sendUnauthorized(res: Response, message: string) {
 }
 
 /**
- * Verifies 'Authorization: Bearer <token>' and attaches the caller's id to req.userId.
+ * Verifies 'Authorization: Bearer <token>', confirms the account is still usable, and
+ * attaches the caller's id and role to the request.
  *
  * The id always comes from the verified token, never from the request body or query --
- * that is what makes per-user ownership checks trustworthy.
+ * that is what makes the per-user ownership checks in the transaction service
+ * trustworthy.
+ *
+ * This costs one indexed lookup per authenticated request. That is deliberate: a
+ * signature can still verify long after an account is deleted or disabled, and for a
+ * finance app it is not enough to know who *was* holding the token.
  */
-export const requireAuth: RequestHandler = (req, res, next) => {
+export const requireAuth: RequestHandler = async (req, res, next) => {
   const header = req.header('authorization')
 
   if (!header || !header.startsWith('Bearer ')) {
@@ -54,19 +54,45 @@ export const requireAuth: RequestHandler = (req, res, next) => {
     return next(error)
   }
 
+  let payload: JwtPayload
+
   try {
-    const payload = jwt.verify(token, secret, {
+    payload = jwt.verify(token, secret, {
       algorithms: ['HS256'],
     }) as JwtPayload
+  } catch {
+    return sendUnauthorized(res, 'Invalid or expired token')
+  }
 
-    if (!payload.sub || !mongoose.isValidObjectId(payload.sub)) {
+  if (!payload.sub || !mongoose.isValidObjectId(payload.sub)) {
+    return sendUnauthorized(res, 'Invalid or expired token')
+  }
+
+  try {
+    // Only the two fields the request needs; passwordHash is `select: false` anyway.
+    const user = await User.findById(payload.sub)
+      .select('role status')
+      .lean()
+      .exec()
+
+    // The token is cryptographically fine but points at an account that no longer
+    // exists, so it must not be honoured.
+    if (!user) {
       return sendUnauthorized(res, 'Invalid or expired token')
     }
 
+    if (user.status === 'disabled') {
+      return res.status(403).json({
+        success: false,
+        message: 'This account has been disabled',
+      })
+    }
+
     req.userId = payload.sub
+    req.userRole = user.role
 
     return next()
-  } catch {
-    return sendUnauthorized(res, 'Invalid or expired token')
+  } catch (error) {
+    return next(error)
   }
 }
