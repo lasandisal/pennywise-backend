@@ -4,10 +4,13 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { getAllowedOrigin } from './config/env.js';
 import healthRoutes from './routes/health.routes';
 import transactionRoutes from './routes/transaction.routes';
 import { errorHandler } from './middleware/error.middleware.js'
 import authRoutes from './routes/auth.routes.js'
+import adminRoutes from './routes/admin.routes.js'
+import receiptRoutes from './routes/receipt.routes.js'
 
 const app = express();
 
@@ -15,13 +18,30 @@ app.use(helmet());
 
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    // Same value the origin guard enforces, read from one place.
+    origin: getAllowedOrigin(),
+    // Required for the refresh cookie to travel on cross-origin requests. The origin
+    // is an explicit allowlist above, never '*', which browsers would reject alongside
+    // credentials anyway.
+    credentials: true,
   }),
 )
+
+/**
+ * Mounted BEFORE the global body parser on purpose.
+ *
+ * The global 10kb limit below is right for ordinary JSON, but a base64 photo is
+ * hundreds of kilobytes, so the global parser would answer 413 before the receipt
+ * router's own larger limit was ever consulted. Mounting here means this router — which
+ * brings its own parser for /parse — sees the raw request first, and every other
+ * endpoint keeps the tight limit.
+ */
+app.use('/api/receipts', receiptRoutes)
 
 app.use(express.json({ limit: '10kb'}));
 
 app.use('/api/auth', authRoutes)
+app.use('/api/admin', adminRoutes)
 app.use('/api/health', healthRoutes);
 app.use('/api/transactions', transactionRoutes)
 
