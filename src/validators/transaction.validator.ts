@@ -57,6 +57,7 @@ export const updateTransactionSchema = z
 })
 
 export const transactionQuerySchema = z.object({
+  q: z.string().trim().min(1).max(100).optional(),
   type: transactionTypeSchema.optional(),
   category: z.string().trim().min(1).max(50).optional(),
   from: z.iso.datetime({ offset: true }).optional(),

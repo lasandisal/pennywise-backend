@@ -11,11 +11,13 @@ import {
   type ITransaction,
   type TransactionType,
 } from '../models/transaction.model.js'
+import { recordActivityEvent } from './activity-event.service.js'
 
 interface TransactionFilters {
   userId: string
   type?: TransactionType
   category?: string
+  q?: string
   from?: string
   to?: string
   page: number
@@ -58,10 +60,22 @@ export async function createTransaction(data: CreateTransactionData) {
     throw new Error('createTransaction requires a valid userId')
   }
 
-  return Transaction.create({
+  const transaction = await Transaction.create({
     ...data,
     userId: new mongoose.Types.ObjectId(data.userId),
   })
+
+  await recordActivityEvent({
+    userId: data.userId,
+    type: data.type,
+    amountMinor: transaction.amountMinor,
+    currency: transaction.currency,
+    description: transaction.description,
+    occurredAt: transaction.date,
+    transactionId: String(transaction._id),
+  })
+
+  return transaction
 }
 
 export async function listTransactions(filters: TransactionFilters) {
@@ -80,10 +94,12 @@ export async function listTransactions(filters: TransactionFilters) {
 
   const query: QueryFilter<ITransaction> = {
     userId: new mongoose.Types.ObjectId(filters.userId),
+    archivedAt: null,
   }
 
   if (filters.type) query.type = filters.type
   if (filters.category) query.category = filters.category
+  if (filters.q) query.$text = { $search: filters.q }
 
   if (filters.from || filters.to) {
     const dateCondition: { $gte?: Date; $lte?: Date } = {}
@@ -120,7 +136,7 @@ export async function getTransactionById(id: string, userId: string) {
   const query = ownedTransactionQuery(id, userId)
   if (!query) return null
 
-  return Transaction.findOne(query).exec()
+  return Transaction.findOne({ ...query, archivedAt: null }).exec()
 }
 
 export async function updateTransaction(
@@ -131,16 +147,55 @@ export async function updateTransaction(
   const query = ownedTransactionQuery(id, userId)
   if (!query) return null
 
-  return Transaction.findOneAndUpdate(
-    query,
+  const transaction = await Transaction.findOneAndUpdate(
+    { ...query, archivedAt: null },
     { $set: data },
     { new: true, runValidators: true },
   ).exec()
+
+  if (transaction) {
+    await recordActivityEvent({
+      userId,
+      type: 'transaction_edited',
+      amountMinor: transaction.amountMinor,
+      currency: transaction.currency,
+      description: transaction.description,
+      occurredAt: new Date(),
+      transactionId: String(transaction._id),
+      metadata: { changedFields: Object.keys(data) },
+    })
+  }
+
+  return transaction
 }
 
 export async function deleteTransaction(id: string, userId: string) {
   const query = ownedTransactionQuery(id, userId)
   if (!query) return null
 
-  return Transaction.findOneAndDelete(query).exec()
+  const transaction = await Transaction.findOneAndUpdate(
+    { ...query, archivedAt: null },
+    {
+      $set: {
+        archivedAt: new Date(),
+        archivedBy: new mongoose.Types.ObjectId(userId),
+        archiveReason: 'User archived transaction',
+      },
+    },
+    { new: true },
+  ).exec()
+
+  if (transaction) {
+    await recordActivityEvent({
+      userId,
+      type: 'transaction_deleted',
+      amountMinor: transaction.amountMinor,
+      currency: transaction.currency,
+      description: transaction.description,
+      occurredAt: new Date(),
+      transactionId: String(transaction._id),
+    })
+  }
+
+  return transaction
 }

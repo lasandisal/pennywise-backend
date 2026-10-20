@@ -6,10 +6,12 @@ import {
   getInvestmentById,
   updateInvestment,
   deleteInvestment,
+  withdrawInvestment,
 } from '../services/investment.service.js'
 import {
   createInvestmentSchema,
   updateInvestmentSchema,
+  withdrawInvestmentSchema,
 } from '../validators/investment.validator.js'
 
 function sendError(res: Response, status: number, message: string) {
@@ -166,6 +168,46 @@ export async function deleteInvestmentController(
     }
 
     return res.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function withdrawInvestmentController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.userId) return sendMissingUser(res)
+
+    const id = getId(req, res)
+    if (!id) return
+
+    const result = withdrawInvestmentSchema.safeParse(req.body)
+
+    if (!result.success) {
+      return sendError(
+        res,
+        400,
+        result.error.issues.map((issue) => issue.message).join(', '),
+      )
+    }
+
+    const withdrawal = await withdrawInvestment(id, req.userId, result.data)
+
+    if (!withdrawal) {
+      return sendError(
+        res,
+        400,
+        'The holding was not found or does not have enough available money',
+      )
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: withdrawal,
+    })
   } catch (error) {
     next(error)
   }

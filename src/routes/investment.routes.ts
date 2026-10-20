@@ -6,6 +6,7 @@ import {
   getInvestmentController,
   updateInvestmentController,
   deleteInvestmentController,
+  withdrawInvestmentController,
 } from '../controllers/investment.controller.js'
 import { requireAuth } from '../middleware/auth.middleware.js'
 
@@ -20,5 +21,7 @@ router
   .get(getInvestmentController)
   .patch(updateInvestmentController)
   .delete(deleteInvestmentController)
+
+router.post('/:id/withdraw', withdrawInvestmentController)
 
 export default router

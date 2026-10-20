@@ -15,6 +15,9 @@ export interface IInvestment extends Document {
   note?: string
   createdAt: Date
   updatedAt: Date
+  archivedAt?: Date
+  archivedBy?: mongoose.Types.ObjectId
+  archiveReason?: string
 }
 
 const investmentSchema = new Schema<IInvestment>(
@@ -71,6 +74,9 @@ const investmentSchema = new Schema<IInvestment>(
       trim: true,
       maxlength: 500,
     },
+    archivedAt: { type: Date, default: null, index: true },
+    archivedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    archiveReason: { type: String, trim: true, maxlength: 200 },
   },
   {
     timestamps: true,

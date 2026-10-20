@@ -16,6 +16,9 @@ export interface ITransaction extends Document {
   date: Date;
   createdAt: Date;
   updatedAt: Date;
+  archivedAt?: Date
+  archivedBy?: mongoose.Types.ObjectId
+  archiveReason?: string
 }
 
 const transactionSchema = new Schema<ITransaction>(
@@ -67,11 +70,19 @@ const transactionSchema = new Schema<ITransaction>(
       type: Date,
       required: true,
     },
+    archivedAt: { type: Date, default: null, index: true },
+    archivedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    archiveReason: { type: String, trim: true, maxlength: 200 },
   },
   {
     timestamps: true, // Automatically adds createdAt and updatedAt fields
     versionKey: false, // Disable the __v field
   }
+)
+
+transactionSchema.index(
+  { category: 'text', description: 'text', currency: 'text' },
+  { name: 'transaction_search_text' },
 )
 
 export const Transaction = mongoose.model<ITransaction>(

@@ -87,8 +87,8 @@ export async function listStickers(
   const owner = new mongoose.Types.ObjectId(userId)
 
   const [dates, holdings] = await Promise.all([
-    Transaction.find({ userId: owner }).select('date').lean().exec(),
-    Investment.find({ userId: owner }).select('kind name').lean().exec(),
+    Transaction.find({ userId: owner, archivedAt: null }).select('date').lean().exec(),
+    Investment.find({ userId: owner, archivedAt: null }).select('kind name').lean().exec(),
   ])
 
   const uniqueDays = new Set(

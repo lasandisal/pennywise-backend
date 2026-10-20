@@ -14,6 +14,7 @@ import receiptRoutes from './routes/receipt.routes.js'
 import voiceRoutes from './routes/voice.routes.js'
 import investmentRoutes from './routes/investment.routes.js'
 import stickerRoutes from './routes/sticker.routes.js'
+import activityEventRoutes from './routes/activity-event.routes.js'
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use('/api/transactions', transactionRoutes)
 app.use('/api/voice', voiceRoutes)
 app.use('/api/investments', investmentRoutes)
 app.use('/api/stickers', stickerRoutes)
+app.use('/api/activity', activityEventRoutes)
 
 app.use((_req, res) => {
   res.status(404).json({
@@ -61,4 +63,3 @@ app.use((_req, res) => {
 app.use(errorHandler)
 
 export default app;
-
