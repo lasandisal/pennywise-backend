@@ -1,11 +1,14 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
+import { createHash, randomInt } from 'node:crypto'
 
 import type { HydratedDocument } from 'mongoose'
 
 import { getJwtExpiresIn, getJwtSecret } from '../config/env.js'
 import { User, type IUser, type UserRole } from '../models/user.model.js'
 import { PASSWORD_MAX_BYTES } from '../validators/auth.validator.js'
+import { AuthOtp, type AuthOtpPurpose } from '../models/auth-otp.model.js'
+import { sendOtpEmail } from './email.service.js'
 
 interface RegisterData {
   name: string
@@ -42,6 +45,22 @@ function isDuplicateKey(error: unknown): boolean {
     error !== null &&
     (error as { code?: number }).code === 11000
   )
+}
+
+function hashOtp(code: string): string {
+  return createHash('sha256').update(code).digest('hex')
+}
+
+async function issueOtp(userId: string, email: string, purpose: AuthOtpPurpose) {
+  const code = String(randomInt(100000, 1000000))
+  await AuthOtp.deleteMany({ userId, purpose, consumedAt: null })
+  await AuthOtp.create({
+    userId,
+    purpose,
+    codeHash: hashOtp(code),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  })
+  await sendOtpEmail(email, purpose, code)
 }
 
 /** The shape returned to the client — never includes passwordHash. */
@@ -93,9 +112,11 @@ export async function registerUser(data: RegisterData) {
     throw error
   }
 
+  await issueOtp(user.id, user.email, 'email_verification')
+
   return {
     user: toPublicUser(user),
-    token: createAccessToken(user.id),
+    verificationRequired: true,
   }
 }
 
@@ -118,6 +139,12 @@ export async function loginUser(data: LoginData) {
     throw httpError(403, 'This account has been disabled')
   }
 
+  // Existing accounts created before email verification was introduced remain
+  // usable; only explicitly unverified new accounts must complete OTP verification.
+  if (user.emailVerified === false) {
+    throw httpError(403, 'Please verify your email before signing in')
+  }
+
   if (Buffer.byteLength(data.password, 'utf8') > PASSWORD_MAX_BYTES) {
     throw invalid()
   }
@@ -130,4 +157,51 @@ export async function loginUser(data: LoginData) {
     user: toPublicUser(user),
     token: createAccessToken(user.id),
   }
+}
+
+export async function verifyEmail(email: string, code: string) {
+  const user = await User.findOne({ email: normaliseEmail(email) }).exec()
+  if (!user) throw httpError(400, 'Invalid or expired verification code')
+  const otp = await AuthOtp.findOne({
+    userId: user._id,
+    purpose: 'email_verification',
+    consumedAt: null,
+    expiresAt: { $gt: new Date() },
+  }).exec()
+  if (!otp || otp.attempts >= 5 || hashOtp(code) !== otp.codeHash) {
+    if (otp) await AuthOtp.updateOne({ _id: otp._id }, { $inc: { attempts: 1 } })
+    throw httpError(400, 'Invalid or expired verification code')
+  }
+  await Promise.all([
+    User.updateOne({ _id: user._id }, { $set: { emailVerified: true } }),
+    AuthOtp.updateOne({ _id: otp._id }, { $set: { consumedAt: new Date() } }),
+  ])
+}
+
+export async function requestPasswordReset(email: string) {
+  const user = await User.findOne({ email: normaliseEmail(email) }).exec()
+  if (user && user.status === 'active') {
+    await issueOtp(user.id, user.email, 'password_reset')
+  }
+}
+
+export async function resetPassword(email: string, code: string, password: string) {
+  const user = await User.findOne({ email: normaliseEmail(email) }).select('+passwordHash').exec()
+  const otp = user
+    ? await AuthOtp.findOne({
+        userId: user._id,
+        purpose: 'password_reset',
+        consumedAt: null,
+        expiresAt: { $gt: new Date() },
+      }).exec()
+    : null
+  if (!user || !otp || otp.attempts >= 5 || hashOtp(code) !== otp.codeHash) {
+    if (otp) await AuthOtp.updateOne({ _id: otp._id }, { $inc: { attempts: 1 } })
+    throw httpError(400, 'Invalid or expired reset code')
+  }
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS)
+  await Promise.all([
+    User.updateOne({ _id: user._id }, { $set: { passwordHash } }),
+    AuthOtp.updateOne({ _id: otp._id }, { $set: { consumedAt: new Date() } }),
+  ])
 }

@@ -3,11 +3,17 @@ import type { RequestHandler } from 'express'
 import {
   registerSchema,
   loginSchema,
+  emailSchema,
+  otpSchema,
+  resetPasswordSchema,
 } from '../validators/auth.validator.js'
 import {
   registerUser,
   loginUser,
   createAccessToken,
+  verifyEmail,
+  requestPasswordReset,
+  resetPassword,
 } from '../services/auth.service.js'
 import {
   REFRESH_COOKIE,
@@ -48,8 +54,8 @@ function sendServiceError(
 ) {
   const known = error as { statusCode?: number; message?: string }
 
-  if (known.statusCode === 400 || known.statusCode === 401 || known.statusCode === 403) {
-    res.status(known.statusCode).json({
+  if ([400, 401, 403, 503].includes(known.statusCode ?? 0)) {
+    res.status(known.statusCode ?? 500).json({
       success: false,
       message: known.message,
     })
@@ -72,8 +78,12 @@ export const registerController: RequestHandler = async (req, res, next) => {
 
   try {
     const result = await registerUser(parsed.data)
-    const session = await startSession(result.user.id)
+    if (result.verificationRequired) {
+      res.status(201).json({ success: true, data: result })
+      return
+    }
 
+    const session = await startSession(result.user.id)
     setRefreshCookie(res, session.token, session.expiresAt)
 
     res.status(201).json({
@@ -107,6 +117,52 @@ export const loginController: RequestHandler = async (req, res, next) => {
       success: true,
       data: result,
     })
+  } catch (error) {
+    if (sendServiceError(res, error)) return
+    next(error)
+  }
+
+}
+
+export const verifyEmailController: RequestHandler = async (req, res, next) => {
+  const parsed = otpSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.issues.map((issue) => issue.message).join(', ') })
+    return
+  }
+  try {
+    await verifyEmail(parsed.data.email, parsed.data.code)
+    res.status(200).json({ success: true, message: 'Email verified. You can now sign in.' })
+  } catch (error) {
+    if (sendServiceError(res, error)) return
+    next(error)
+  }
+}
+
+export const forgotPasswordController: RequestHandler = async (req, res, next) => {
+  const parsed = emailSchema.safeParse(req.body.email)
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: 'Enter a valid email address' })
+    return
+  }
+  try {
+    await requestPasswordReset(parsed.data)
+    res.status(200).json({ success: true, message: 'If that email exists, a reset code has been sent.' })
+  } catch (error) {
+    if (sendServiceError(res, error)) return
+    next(error)
+  }
+}
+
+export const resetPasswordController: RequestHandler = async (req, res, next) => {
+  const parsed = resetPasswordSchema.safeParse(req.body)
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: parsed.error.issues.map((issue) => issue.message).join(', ') })
+    return
+  }
+  try {
+    await resetPassword(parsed.data.email, parsed.data.code, parsed.data.password)
+    res.status(200).json({ success: true, message: 'Password reset. You can now sign in.' })
   } catch (error) {
     if (sendServiceError(res, error)) return
     next(error)

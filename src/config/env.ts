@@ -136,3 +136,29 @@ export function getCookieSecure(): boolean {
 
   return process.env.NODE_ENV === 'production'
 }
+
+export interface EmailConfig {
+  host: string
+  port: number
+  secure: boolean
+  user: string
+  password: string
+  from: string
+}
+
+export function getEmailConfig(): EmailConfig {
+  const host = process.env.SMTP_HOST?.trim()
+  const user = process.env.SMTP_USER?.trim()
+  const password = process.env.SMTP_PASSWORD
+  const from = process.env.SMTP_FROM?.trim() || user
+  const port = Number(process.env.SMTP_PORT || 587)
+  const secure = process.env.SMTP_SECURE === 'true' || port === 465
+
+  if (!host || !user || !password || !from || !Number.isInteger(port) || port <= 0) {
+    throw new Error(
+      'SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, and SMTP_FROM must be configured',
+    )
+  }
+
+  return { host, port, secure, user, password, from }
+}

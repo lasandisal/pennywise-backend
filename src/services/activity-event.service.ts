@@ -21,6 +21,31 @@ export interface CreateActivityEventData {
   sourceKey?: string
 }
 
+function isDuplicateKey(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: number }).code === 11000
+  )
+}
+
+const historicalBackfills = new Map<string, Promise<void>>()
+
+async function addHistoricalActivityOnce(userId: string): Promise<void> {
+  const existing = historicalBackfills.get(userId)
+  if (existing) {
+    await existing
+    return
+  }
+
+  const backfill = addHistoricalActivity(userId).finally(() => {
+    historicalBackfills.delete(userId)
+  })
+  historicalBackfills.set(userId, backfill)
+  await backfill
+}
+
 async function addHistoricalActivity(userId: string) {
   const owner = new mongoose.Types.ObjectId(userId)
   const [transactions, investments] = await Promise.all([
@@ -28,7 +53,7 @@ async function addHistoricalActivity(userId: string) {
     Investment.find({ userId: owner }).lean().exec(),
   ])
 
-  await Promise.all([
+  const writes = [
     ...transactions.map((transaction) =>
       ActivityEvent.updateOne(
         { userId: owner, sourceKey: `transaction:${transaction._id}:created` },
@@ -109,7 +134,21 @@ async function addHistoricalActivity(userId: string) {
           { upsert: true },
         ).exec(),
       ),
-  ])
+  ]
+
+  await Promise.all(
+    writes.map(async (write) => {
+      try {
+        await write
+      } catch (error) {
+        // Another request or server instance may have inserted this same
+        // idempotent historical event first.
+        if (!isDuplicateKey(error)) {
+          throw error
+        }
+      }
+    }),
+  )
 }
 
 export async function recordActivityEvent(data: CreateActivityEventData) {
@@ -136,7 +175,7 @@ export async function listActivityEvents(
     return { items: [] as IActivityEvent[], pagination: { page, limit, total: 0, totalPages: 0 } }
   }
 
-  await addHistoricalActivity(userId)
+  await addHistoricalActivityOnce(userId)
 
   const query = { userId: new mongoose.Types.ObjectId(userId) }
   const [items, total] = await Promise.all([

@@ -53,3 +53,12 @@ export const loginSchema = z
     password: passwordBase.min(1, 'Password is required'),
   })
   .strict()
+
+export const otpSchema = z.object({
+  email: emailSchema,
+  code: z.string().regex(/^\d{6}$/, 'Code must be 6 digits'),
+}).strict()
+
+export const resetPasswordSchema = otpSchema.extend({
+  password: passwordBase.min(8, 'Password must be at least 8 characters'),
+}).strict()

@@ -15,6 +15,7 @@ export interface IUser extends Document {
   passwordHash: string
   role: UserRole
   status: UserStatus
+  emailVerified: boolean
   createdAt: Date
   updatedAt: Date
 }
@@ -62,6 +63,7 @@ const userSchema = new Schema<IUser>(
       required: true,
       lowercase: true,
     },
+    emailVerified: { type: Boolean, default: false, required: true, index: true },
   },
   {
     timestamps: true,
