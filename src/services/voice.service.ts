@@ -65,7 +65,7 @@ export async function parseVoiceTranscript(
     const known = error as { statusCode?: number; message?: string }
 
     if (known.statusCode === 504) {
-      throw httpError(504, 'Listening took too long. Try again.')
+      throw httpError(504, 'The dictation reader took too long. Try again.')
     }
 
     if (known.statusCode === 502) {

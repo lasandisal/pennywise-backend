@@ -1,6 +1,12 @@
 import {
-  getLlmConfig,
+  getLlmConfigs,
   getLlmTimeoutMs,
+  getCachedResponse,
+  hashMessages,
+  isCircuitOpen,
+  recordCircuitFailure,
+  recordCircuitSuccess,
+  setCachedResponse,
 } from '../config/llm.js'
 import { normaliseCategory } from '../constants/categories.js'
 import { modelExtractionSchema } from '../validators/receipt.validator.js'
@@ -299,72 +305,165 @@ export function mockDraft(hint?: string): ReceiptDraft {
   }
 }
 
+/**
+ * Pulls a JSON object out of whatever the model actually returned, trying every
+ * configured provider in turn.
+ *
+ * Falls back to the next endpoint when one is down, rate-limited, or returns an error.
+ * Repeated identical prompts (common voice phrases) are served from a short-lived
+ * cache instead of calling a provider at all. Endpoints that fail repeatedly are
+ * temporarily taken out of rotation by the circuit breaker.
+ */
 export async function completeChat(messages: ChatMessage[]): Promise<string> {
-  const { apiKey, model, baseUrl } = getLlmConfig()
+  const configs = getLlmConfigs()
 
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), getLlmTimeoutMs())
-
-  let response: Response
-
-  try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        messages,
-      }),
-    })
-  } catch (error) {
-    clearTimeout(timeout)
-
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw httpError(504, 'The reader took too long. Try again.')
-    }
-
-    throw httpError(502, 'Could not reach the reader. Try again.')
+  if (configs.length === 0) {
+    throw httpError(500, 'The reader is misconfigured. Ask the developer.')
   }
 
-  clearTimeout(timeout)
+  // Return a cached response for identical prompts — common voice phrases (e.g.
+  // "I spent Rs 50 on dinner") hit the cache instead of calling a provider.
+  const cacheKey = hashMessages(messages)
+  const cached = getCachedResponse(cacheKey)
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
+  if (cached) {
+    return cached
+  }
 
-    console.error(`LLM request failed (${response.status}):`, detail.slice(0, 500))
+  const timeoutMs = getLlmTimeoutMs()
+  const errors: string[] = []
 
-    if (response.status === 401) {
-      throw httpError(500, 'The reader is misconfigured. Ask the developer.')
+  for (const config of configs) {
+    if (isCircuitOpen(config.baseUrl)) {
+      errors.push(`${config.label}: circuit open`)
+      continue
     }
 
-    if (response.status === 429) {
-      if (/insufficient_quota|no credits|billing/i.test(detail)) {
-        throw httpError(
-          503,
-          'The reader has run out of credit. Add some, then try again.',
-        )
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), timeoutMs)
+
+    let response: Response
+
+    // Build provider-specific request (OpenAI-compatible vs Gemini).
+    let requestUrl: string
+    let requestHeaders: Record<string, string>
+    let requestBody: string
+
+    if (config.type === 'gemini') {
+      // Gemini: POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}
+      requestUrl = `${config.baseUrl}/models/${config.model}:generateContent?key=${config.apiKey}`
+      requestHeaders = {
+        'Content-Type': 'application/json',
       }
 
-      throw httpError(429, 'The reader is busy. Try again shortly.')
+      // Flatten chat messages into Gemini's parts format.
+      const parts = messages.flatMap((message) => {
+        const role = message.role === 'system' ? 'user' : message.role
+        if (typeof message.content === 'string') {
+          return [{ text: `${role}: ${message.content}` }]
+        }
+        return message.content.map((part) =>
+          part.type === 'text' ? { text: `${role}: ${part.text}` } : part
+        )
+      })
+
+      requestBody = JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: { temperature: 0 },
+      })
+    } else {
+      // OpenAI-compatible: POST {baseUrl}/chat/completions
+      requestUrl = `${config.baseUrl}/chat/completions`
+      requestHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.apiKey}`,
+      }
+
+      requestBody = JSON.stringify({
+        model: config.model,
+        temperature: 0,
+        messages,
+      })
     }
 
-    throw httpError(502, 'The reading could not be completed. Try again.')
+    try {
+      response = await fetch(requestUrl, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: requestHeaders,
+        body: requestBody,
+      })
+    } catch (error) {
+      clearTimeout(timeout)
+
+      if (error instanceof Error && error.name === 'AbortError') {
+        recordCircuitFailure(config.baseUrl)
+        errors.push(`${config.label}: timeout after ${timeoutMs} ms`)
+        continue
+      }
+
+      recordCircuitFailure(config.baseUrl)
+      errors.push(
+        `${config.label}: ${
+          error instanceof Error ? error.message : String(error)
+        }`
+      )
+      continue
+    }
+
+    clearTimeout(timeout)
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+
+      recordCircuitFailure(config.baseUrl)
+
+      if (response.status === 429) {
+        if (/insufficient_quota|no credits|billing/i.test(detail)) {
+          errors.push(`${config.label}: out of credit`)
+        } else {
+          errors.push(`${config.label}: rate limited`)
+        }
+      } else if (response.status === 401) {
+        errors.push(`${config.label}: invalid API key`)
+      } else {
+        errors.push(`${config.label}: HTTP ${response.status}`)
+      }
+
+      continue
+    }
+
+    const payload = await response.json()
+
+    // Parse provider-specific response shape.
+    let content: string | undefined
+
+    if (config.type === 'gemini') {
+      content =
+        payload.candidates?.[0]?.content?.parts?.[0]?.text ??
+        payload.candidates?.[0]?.content?.parts
+          ?.map((part: { text?: string }) => part.text)
+          .filter(Boolean)
+          .join('')
+    } else {
+      content = payload.choices?.[0]?.message?.content
+    }
+
+    if (!content) {
+      recordCircuitFailure(config.baseUrl)
+      errors.push(`${config.label}: empty response`)
+      continue
+    }
+
+    // Success: clear circuit state, cache the response, return it.
+    recordCircuitSuccess(config.baseUrl)
+    setCachedResponse(cacheKey, content)
+
+    return content
   }
 
-  const payload = (await response.json()) as {
-    choices?: { message?: { content?: string } }[]
-  }
-
-  const content = payload.choices?.[0]?.message?.content
-
-  if (!content) {
-    throw httpError(422, 'The reading came back empty. Try again.')
-  }
-
-  return content
+  throw httpError(
+    502,
+    `All LLM providers failed: ${errors.join('; ')}`
+  )
 }
