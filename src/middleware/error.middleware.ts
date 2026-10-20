@@ -28,12 +28,26 @@ export const errorHandler: ErrorRequestHandler = (
     return
   }
 
-  const mongoError = error as { code?: number }
+  const mongoError = error as { code?: number; name?: string }
 
   if (mongoError.code === 11000) {
     res.status(409).json({
       success: false,
       message: 'A record with this value already exists',
+    })
+    return
+  }
+
+  // MongoDB Atlas drops idle TLS connections; the driver surfaces this as a
+  // MongoServerSelectionError or MongoNetworkError. Return 503 so the client
+  // knows the DB was temporarily unreachable rather than the server crashing.
+  if (
+    mongoError.name === 'MongoServerSelectionError' ||
+    mongoError.name === 'MongoNetworkError'
+  ) {
+    res.status(503).json({
+      success: false,
+      message: 'Database temporarily unavailable. Please try again.',
     })
     return
   }

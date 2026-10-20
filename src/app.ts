@@ -11,6 +11,9 @@ import { errorHandler } from './middleware/error.middleware.js'
 import authRoutes from './routes/auth.routes.js'
 import adminRoutes from './routes/admin.routes.js'
 import receiptRoutes from './routes/receipt.routes.js'
+import voiceRoutes from './routes/voice.routes.js'
+import investmentRoutes from './routes/investment.routes.js'
+import stickerRoutes from './routes/sticker.routes.js'
 
 const app = express();
 
@@ -44,6 +47,9 @@ app.use('/api/auth', authRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/health', healthRoutes);
 app.use('/api/transactions', transactionRoutes)
+app.use('/api/voice', voiceRoutes)
+app.use('/api/investments', investmentRoutes)
+app.use('/api/stickers', stickerRoutes)
 
 app.use((_req, res) => {
   res.status(404).json({
