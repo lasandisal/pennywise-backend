@@ -14,16 +14,24 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/status-page%201%20of%2017-7C8B6A?style=flat-square" alt="Progress: Page 1 of 17" />
   <img src="https://img.shields.io/badge/money-stored%20as%20INTEGER%20MINOR%20UNITS-B5543A?style=flat-square" alt="Integer minor units" />
   <img src="https://img.shields.io/badge/theme-tea--stained%20paper-F4ECD8?style=flat-square&labelColor=3B2F2F" alt="Theme" />
+  <img src="https://img.shields.io/badge/voice-gemini--3.8--flash-7C8B6A?style=flat-square" alt="Gemini voice parser" />
+</p>
+
+<p align="center">
+  <a href="https://docs.google.com/videos/d/1Vna6yeOrJYkXf_RyhPPGlaaT9_OcxYTr2AeTBzW61S0/play?usp=sharing">
+    <img src="https://img.shields.io/badge/watch%20demo-Google%20Drive-4285F4?style=for-the-badge&logo=googledrive&logoColor=white" alt="Demo video" />
+  </a>
 </p>
 
 <p align="center">
   <a href="#-what-lives-here">🗂️ What lives here</a> ·
+  <a href="#-features">✨ Features</a> ·
   <a href="#-getting-started">🚀 Getting started</a> ·
   <a href="#-api-reference">📌 API reference</a> ·
-  <a href="#-the-data-model">🧾 Data model</a> ·
+  <a href="#-data-models">🧾 Data models</a> ·
+  <a href="#-voice-to-ledger">🎙️ Voice-to-ledger</a> ·
   <a href="#-roadmap">🧭 Roadmap</a>
 </p>
 
@@ -51,120 +59,30 @@ pages themselves are rendered by the [frontend](https://github.com/lasandisal/pe
    │  Tailwind 4 · TypeScript │                               │  Zod 4 · TypeScript 7    │
    └──────────────────────────┘                               └────────────┬─────────────┘
                                                                            │ documents
-                                                        ┌──────────────────▼──────────────────┐
-                                                        │  MongoDB — transactions in integers │
-                                                        └─────────────────────────────────────┘
+                                                         ┌──────────────────▼──────────────────┐
+                                                         │  MongoDB — transactions & investments │
+                                                         └─────────────────────────────────────┘
 ```
 
 **Division of labour**
 
 | Layer | Responsibility |
 | :--- | :--- |
-| <b>Frontend</b> | Forms, state, charts, theming, currency display conversion |
-| <b>Backend (this repo)</b> | Validation, business rules, persistence, error shaping |
-| <b>Database</b> | Durable storage and (later) the heavy summing work |
+| <b>Frontend</b> | Forms, state, charts, theming, currency conversion, voice recording UI |
+| <b>Backend (this repo)</b> | Validation, business rules, persistence, error shaping, LLM orchestration |
+| <b>Database</b> | Durable storage: transactions, investments, users, refresh sessions |
 
 ---
 
-## 📋 Progress — the seven pages
+## ✨ Features
 
-Honest status against the project checklist. Nothing is over-claimed here.
-
-| # | Page | Status | Notes |
-| :-: | :--- | :--: | :--- |
-| 1 | Project setup | ✅ | Dev server, TypeScript build, git remote, MongoDB connection all working |
-| 2 | Transaction management | ✅ | Full CRUD + filtering + pagination |
-| 3 | Authentication | ⏳ | JWT + bcrypt planned — `userId` not yet on the schema |
-| 4 | React → API wiring | ⏳ | Frontend scaffolded, API client pending |
-| 5 | Financial calculations | ⏳ | Aggregation endpoints planned |
-| 6 | Charts & currency | ⏳ | Recharts + exchange-rate proxy planned |
-| 7 | Test & deploy | ⏳ | No tests yet |
-
-> **📌 Remember:** authentication is not wired up yet — **every transaction endpoint is
-> currently public.** Do not put real user data in this until `userId` ownership checks land.
-
----
-
-## ✅ Shipped so far
-
-<table>
-<tr><td width="50%" valign="top">
-
-**🧾 The Ledger — Transaction CRUD**
-- `POST /api/transactions` — pin a new entry
-- `GET /api/transactions` — list, filter, paginate
-- `GET /api/transactions/:id` — read one entry
-- `PATCH /api/transactions/:id` — correct an entry
-- `DELETE /api/transactions/:id` — tear an entry out
-
-</td><td width="50%" valign="top">
-
-**🔍 Filter & paginate**
-- Filter by `type`, `category`, `from`, `to`
-- `page` and `limit` (max 100) with `totalPages`
-- Sorted `date: -1`, then `_id: -1` for stable order
-- `from` must be before `to` — checked, not assumed
-
-</td></tr>
-<tr><td valign="top">
-
-**🛡️ Guarded at the edge**
-- Zod schemas reject bad bodies before Mongo is touched
-- `.strict()` rejects unknown keys
-- `Number.isSafeInteger` on every amount
-- ISO 4217 currency-code check, uppercased
-- Helmet, scoped CORS, 10 kb body cap
-
-</td><td valign="top">
-
-**💰 Money that adds up**
-- Amounts stored as **integer minor units**
-- `1050` cents — never `10.50` in binary float
-- `Number.isSafeInteger` guards the schema
-- ISO date-time with offset required on input
-
-</td></tr>
-</table>
-
----
-
-## 🧱 Project structure
-
-```
-pennywise-backend/
-├── src/
-│   ├── server.ts                     # entry point — waits for Mongo, then listens
-│   ├── app.ts                        # middleware wiring + route mounting
-│   │
-│   ├── config/
-│   │   └── database.ts               # Mongoose connection (fails fast without URI)
-│   │
-│   ├── models/
-│   │   └── transaction.model.ts      # the Mongo "table" + schema rules
-│   │
-│   ├── validators/
-│   │   └── transaction.validator.ts  # Zod schemas for body, update body & query
-│   │
-│   ├── controllers/
-│   │   └── transaction.controller.ts # HTTP in, HTTP out — no business logic
-│   │
-│   ├── services/
-│   │   └── transaction.service.ts    # the actual CRUD against MongoDB
-│   │
-│   ├── routes/
-│   │   ├── health.routes.ts          # GET /api/health
-│   │   └── transaction.routes.ts     # /api/transactions
-│   │
-│   └── middleware/
-│       └── error.middleware.ts       # one error shape for the whole API
-│
-├── .env.example
-├── package.json
-└── tsconfig.json
-```
-
-> **🧩 Why the layers?** The controller never touches Mongo and the service never touches
-> `req`/`res`. That split is what makes the aggregation logic unit-testable later.
+| Feature | Endpoints | Description |
+| :--- | :--- | :--- |
+| **🧾 The Ledger** | `POST/GET/PATCH/DELETE /api/transactions` | Full CRUD for income/expense entries, with filtering and pagination |
+| **🔐 Authentication** | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/refresh`, `POST /api/auth/logout` | JWT access tokens + HttpOnly refresh cookies, rotation with reuse detection |
+| **🎙️ Voice-to-ledger** | `POST /api/voice/parse`, `GET /api/voice/status` | Browser speech → transcript → LLM draft → pre-fills the pin form. Backed by Gemini (configurable via `LLM_FALLBACK_CONFIGS`), with response caching and circuit breakers |
+| **💰 Investments vault** | `POST/GET/PATCH/DELETE /api/investments` | Savings pots, funds, stocks — stored as integer minor units, never mixed into the monthly ledger |
+| **🏷️ Scrapbook stickers** | `GET /api/stickers` | Computed stamps: first pin, ten entries, 7-day / 30-day streaks, first holding, savings pot |
 
 ---
 
@@ -200,18 +118,47 @@ Create `.env` in this directory:
 PORT=5000
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/pennywise
 CORS_ORIGIN=http://localhost:5173
+
+# Authentication (required)
+JWT_SECRET=0123456789abcdef0123456789abcdef   # 32+ characters
+JWT_EXPIRES_IN=15m
+REFRESH_TOKEN_TTL_DAYS=7
+COOKIE_SAME_SITE=lax          # lax (dev) or none (cross-site prod)
+COOKIE_SECURE=false           # false (dev) or true (prod/HTTPS)
+
+# LLM — voice & receipt parser
+OPENAI_API_KEY=your-gemini-api-key-here      # or any OpenAI-compatible key
+OPENAI_MODEL=gemini-3.8-flash                # model name
+OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta   # Gemini endpoint
+LLM_TIMEOUT_MS=90000
+
+# Optional LLM fallbacks (used if the primary is down)
+# LLM_FALLBACK_CONFIGS='[
+#   {"apiKey":"sk-or-v1-...","model":"gpt-4o-mini","baseUrl":"https://openrouter.ai/api/v1","type":"openai","label":"openrouter"}
+# ]'
+
+# Demo mode (no LLM key required)
+RECEIPT_MOCK=true          # returns synthetic drafts instead of calling the LLM
+NODE_ENV=development
 ```
 
 | Variable | Required | Default | What it does |
 | :--- | :--: | :--- | :--- |
-| `MONGODB_URI` | ✅ | — | Connection string. The server refuses to boot without it. |
-| `PORT` | — | `5000` | Port the API listens on. |
-| `CORS_ORIGIN` | — | `http://localhost:5173` | The **only** allowed browser origin. |
-
-> **⚠️ Small snag:** `.env.example` currently ships `CLIENT_URL`, but `app.ts` reads
-> `CORS_ORIGIN`. Until that is reconciled, set **`CORS_ORIGIN`** — otherwise the app
-> silently falls back to the default origin. (`JWT_SECRET`, `JWT_EXPIRES_IN` and
-> `EXCHANGE_API_KEY` arrive with the auth and rates pages.)
+| `MONGODB_URI` | ✅ | — | MongoDB connection string |
+| `PORT` | — | `5000` | API listen port |
+| `CORS_ORIGIN` | — | `http://localhost:5173` | The only allowed browser origin |
+| `JWT_SECRET` | ✅ | — | Signing secret, 32+ characters |
+| `JWT_EXPIRES_IN` | — | `15m` | Access-token lifetime |
+| `REFRESH_TOKEN_TTL_DAYS` | — | `7` | Refresh-session lifetime in days |
+| `COOKIE_SAME_SITE` | — | `lax` | `lax` / `strict` / `none` |
+| `COOKIE_SECURE` | — | `false` | `true` requires HTTPS |
+| `OPENAI_API_KEY` | — | — | LLM key; voice/receipt parsing falls back to mock mode without it |
+| `OPENAI_MODEL` | — | `gpt-4o-mini` | Model name |
+| `OPENAI_BASE_URL` | — | `https://api.openai.com/v1` | Provider base URL; set to Gemini's `generativelanguage.googleapis.com/v1beta` for Gemini |
+| `LLM_TIMEOUT_MS` | — | `90000` | Per-request timeout in ms |
+| `LLM_FALLBACK_CONFIGS` | — | — | JSON array of backup LLM endpoints |
+| `RECEIPT_MOCK` | — | `false` | `true` enables stub readings without an LLM key (dev only) |
+| `NODE_ENV` | — | — | `development` or `production` |
 
 ---
 
@@ -219,8 +166,7 @@ CORS_ORIGIN=http://localhost:5173
 
 Base URL `http://localhost:5000/api`
 
-> **🔓 Currently open.** Every route below is unauthenticated until the auth page lands —
-> the `Authorization: Bearer <token>` header will be required from `/api/auth/*` onwards.
+All routes under `/api/*` (except `/api/health`, `/api/voice/status`, `/api/auth/*`) require a valid `Authorization: Bearer <token>` header. The token comes from `/api/auth/login` or `/api/auth/register`; the refresh cookie silently renews it when it expires.
 
 ### Health
 
@@ -228,100 +174,129 @@ Base URL `http://localhost:5000/api`
 | :---: | :--- | :--- | :--: |
 | `GET` | `/api/health` | Liveness probe | — |
 
+### Auth — *session management*
+
+| Method | Endpoint | Purpose | Auth |
+| :---: | :--- | :--- | :--: |
+| `POST` | `/api/auth/register` | Create account + start session | — |
+| `POST` | `/api/auth/login` | Sign in + start session | — |
+| `GET` | `/api/auth/me` | Current user profile | ✅ |
+| `POST` | `/api/auth/refresh` | Rotate access token via refresh cookie | — (cookie) |
+| `POST` | `/api/auth/logout` | Revoke current session | — (cookie) |
+
 ### Transactions — *the ledger*
 
-| Method | Endpoint | Purpose |
-| :---: | :--- | :--- |
-| `POST` | `/api/transactions` | Pin a new entry |
-| `GET` | `/api/transactions` | List entries (filter + paginate) |
-| `GET` | `/api/transactions/:id` | Read one entry |
-| `PATCH` | `/api/transactions/:id` | Correct an entry |
-| `DELETE` | `/api/transactions/:id` | Tear an entry out |
+| Method | Endpoint | Purpose | Auth |
+| :---: | :--- | :--- | :--: |
+| `POST` | `/api/transactions` | Pin a new entry | ✅ |
+| `GET` | `/api/transactions` | List entries (filter + paginate) | ✅ |
+| `GET` | `/api/transactions/:id` | Read one entry | ✅ |
+| `PATCH` | `/api/transactions/:id` | Correct an entry | ✅ |
+| `DELETE` | `/api/transactions/:id` | Tear an entry out | ✅ |
 
-### Query parameters — `GET /api/transactions`
+**Query parameters — `GET /api/transactions`**
 
 | Param | Type | Default | Notes |
 | :--- | :--- | :--- | :--- |
 | `type` | `income` \| `expense` | — | |
-| `category` | string | — | Exact match, 1–50 chars |
+| `category` | string | — | Exact match |
 | `from` | ISO datetime | — | Inclusive lower bound |
 | `to` | ISO datetime | — | Inclusive upper bound |
 | `page` | int ≥ 1 | `1` | |
 | `limit` | int 1–100 | `20` | |
 
----
+### Voice-to-ledger
 
-### ✏️ Pin a new entry
+| Method | Endpoint | Purpose | Auth |
+| :---: | :--- | :--- | :--: |
+| `POST` | `/api/voice/parse` | Parse a spoken transcript into a draft entry | ✅ |
+| `GET` | `/api/voice/status` | LLM availability (`configured`, `mocked`) | — |
 
-```bash
-curl -X POST http://localhost:5000/api/transactions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type": "expense",
-    "amountMinor": 5000,
-    "currency": "USD",
-    "category": "Food",
-    "description": "Sunday market",
-    "date": "2026-10-18T00:00:00.000Z"
-  }'
-```
+**`POST /api/voice/parse` body:**
 
-**`201 Created`**
 ```json
 {
-  "success": true,
-  "data": {
-    "_id": "6710f3a9c2e14b0012ab34cd",
-    "type": "expense",
-    "amountMinor": 5000,
-    "currency": "USD",
-    "category": "Food",
-    "description": "Sunday market",
-    "date": "2026-10-18T00:00:00.000Z",
-    "createdAt": "2026-10-18T09:12:44.301Z",
-    "updatedAt": "2026-10-18T09:12:44.301Z"
-  }
+  "transcript": "I spent 1,500 rupees on dinner last night",
+  "asOf": "2026-10-20T20:00:00+05:30",
+  "locale": "en-LK"
 }
 ```
 
-### 📖 Flip through the ledger
+- `transcript` — the sentence to parse (spoken or typed)
+- `asOf` — the speaker's **local** ISO datetime with offset, so "yesterday" resolves correctly
+- `locale` — browser locale (e.g. `en-LK`), so "rupees" maps to LKR
 
-```bash
-curl "http://localhost:5000/api/transactions?type=expense&category=Food&page=1&limit=20"
-```
+Returns a `ReceiptDraft` (type, amountMinor, currency, category, merchant, date, note) that the frontend pre-fills into the pin form. Nothing is saved until the user clicks **Pin**.
 
-**`200 OK`**
-```json
-{
-  "success": true,
-  "items": [ { "_id": "6710f3…", "amountMinor": 5000, "…": "…" } ],
-  "pagination": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
-}
-```
+### Investments — *the vault*
 
-### ✂️ Tear an entry out
+| Method | Endpoint | Purpose | Auth |
+| :---: | :--- | :--- | :--: |
+| `POST` | `/api/investments` | Create a holding | ✅ |
+| `GET` | `/api/investments` | List all holdings | ✅ |
+| `GET` | `/api/investments/:id` | Read one holding | ✅ |
+| `PATCH` | `/api/investments/:id` | Correct a holding | ✅ |
+| `DELETE` | `/api/investments/:id` | Remove a holding | ✅ |
 
-```bash
-curl -X DELETE http://localhost:5000/api/transactions/6710f3a9c2e14b0012ab34cd
-```
+Investments live in their own collection and are **never** summed into the monthly income/expense ledger. Buying an ETF is not an expense unless you also pin a ledger entry yourself.
 
-**`204 No Content`** — and `404` if the entry is not there.
+### Stickers — *scrapbook stamps*
+
+| Method | Endpoint | Purpose | Auth |
+| :---: | :--- | :--- | :--: |
+| `GET` | `/api/stickers` | Computed stamp state (earned / locked) | ✅ |
+
+**Query parameters — `GET /api/stickers`**
+
+| Param | Type | Default | Notes |
+| :--- | :--- | :--- | :--- |
+| `timeZone` | IANA zone (e.g. `Asia/Colombo`) | `UTC` | Used for streak-day boundaries |
+
+Stickers are computed on the fly from transactions + investments — no separate unlock table:
+
+| Sticker | Earned when |
+| :--- | :--- |
+| `first_pin` | ≥ 1 transaction |
+| `ten_entries` | ≥ 10 transactions |
+| `seven_day_streak` | ≥ 7 consecutive calendar days with an entry |
+| `thirty_day_streak` | ≥ 30 consecutive calendar days with an entry |
+| `first_holding` | ≥ 1 investment |
+| `savings_pot` | ≥ 1 investment with `kind: "savings"` |
 
 ---
 
-## 🧾 The data model
+## 🧾 Data models
 
-One collection so far. `userId` arrives with authentication.
+### Transaction
 
 ```ts
 {
-  type:        'income' | 'expense'   // required, enum
-  amountMinor: number                  // required, min 1, SAFE INTEGER
-  currency:    string                  // required, 'ABC' — ISO 4217, uppercased
-  category:    string                  // required, ≤ 50 chars
-  description?: string                 // optional, ≤ 500 chars
-  date:        Date                    // required
-  createdAt / updatedAt                // automatic
+  _id: string
+  userId: string              // from verified JWT, never from body
+  type: 'income' | 'expense'
+  amountMinor: number         // integer minor units, > 0, safe integer
+  currency: string            // ISO 4217, 3 letters uppercased
+  category: string            // ≤ 50 chars
+  description?: string        // ≤ 500 chars
+  date: Date                  // ISO datetime with offset
+  createdAt, updatedAt: Date  // automatic
+}
+```
+
+### Investment
+
+```ts
+{
+  _id: string
+  userId: string
+  name: string                // "Emergency fund", "S&P ETF", "NSB savings"
+  kind: 'savings' | 'fund' | 'stock' | 'other'
+  amountMinor: number         // integer minor units, cost put in
+  currentMinor: number        // integer minor units, current worth (defaults to cost)
+  currency: string            // ISO 4217
+  openedAt: Date
+  note?: string               // ≤ 500 chars
+  createdAt, updatedAt: Date  // automatic
 }
 ```
 
@@ -330,64 +305,31 @@ One collection so far. `userId` arrives with authentication.
 > binary floating-point. Add up enough expenses and the error shows up in your balance.
 >
 > So Pennywise stores **integer minor units** — `$10.50` is `1050` — and converts only at
-> the edges: `Math.round(parseFloat(value) * 100)` on the way in, `(cents / 100).toFixed(2)`
-> on the way out. Storing the currency *alongside* the amount is what lets the same ledger
-> hold entries in USD, LKR and EUR without ever touching stored data during conversion.
-
-**Suggested categories** — *Expense:* Food, Rent, Utilities, Transport, Entertainment, Health,
-Shopping, Other. *Income:* Salary, Freelance, Gift, Other.
+> the edges: `Math.round(value * 100)` on the way in, `(cents / 100).toFixed(2)` on the
+> way out. Storing the currency alongside the amount lets the same ledger hold USD, LKR
+> and EUR without touching stored data during conversion.
 
 ---
 
-## ✅ Validation rules
+## 🎙️ Voice-to-ledger
 
-Enforced by Zod **and** re-checked by the Mongoose schema — the edge and the database
-always agree.
+The voice flow is:
 
-| Field | Rule |
-| :--- | :--- |
-| `type` | Required. Exactly `income` or `expense`. |
-| `amountMinor` | Required on create. Integer, `> 0`, passes `Number.isSafeInteger`. |
-| `currency` | Required on create. 3 letters, trimmed, uppercased to ISO 4217. |
-| `category` | Required on create. Trimmed, 1–50 characters. |
-| `description` | Optional. Trimmed, ≤ 500 characters. |
-| `date` | Required on create. ISO 8601 **with offset**, parsed to `Date`. |
-| *any body* | `.strict()` — unknown keys are rejected, not ignored. |
-| *update body* | At least one field must be present. |
+1. **Browser** records speech via `SpeechRecognition` / `webkitSpeechRecognition` (Chrome/Edge)
+2. **Frontend** sends `{ transcript, asOf, locale }` to `POST /api/voice/parse`
+3. **Backend** calls the LLM (Gemini by default) with a voice-specific prompt:
+   - relative dates resolved from `asOf` ("last night", "this morning")
+   - spoken numbers ("fifteen hundred" → 1500)
+   - default type `expense` unless clearly paid/received
+   - returns a `ReceiptDraft`
+4. **Frontend** pre-fills the pin form; nothing is saved until the user clicks **Pin**
 
-### 🚦 Response & error shapes
+### Resilience
 
-| Status | When | Body |
-| :---: | :--- | :--- |
-| `200` | Read succeeded | `{ "success": true, "data": … }` |
-| `201` | Created | `{ "success": true, "data": … }` |
-| `204` | Deleted | *empty* |
-| `400` | Zod or Mongoose validation failed | `{ "success": false, "message": "…" }` |
-| `404` | No such entry / unknown route | `{ "success": false, "message": "…" }` |
-| `409` | Duplicate key (`11000`) | `{ "success": false, "message": "…" }` |
-| `500` | Anything unexpected | `{ "success": false, "message": "An unexpected server error occurred" }`
-
-> One error shape for the whole API — the frontend only ever has to read `success` and `message`.
-
----
-
-## 🛡️ Security notes
-
-Already in place:
-- **Helmet** sets the standard HTTP security headers.
-- **CORS** is scoped to a single origin, not `*`.
-- **Body limit** of 10 kb blocks accidental (or deliberate) oversized payloads.
-- **Fail-fast config** — no silent defaults for the database URI.
-- **Generic 500s** — stack traces and internal details never reach the client.
-- **Zod at the edge** — nothing unvalidated reaches MongoDB.
-
-Coming with the auth page:
-- bcrypt password hashing (cost factor ≥ 10)
-- JWT signed with a strong `JWT_SECRET`
-- **Ownership on every read, update and delete** — always filter by `userId` from the
-  verified token, never from the request body
-- Rate limiting on auth routes
-- Never logging passwords, tokens or full request bodies
+- **Fallback providers**: `LLM_FALLBACK_CONFIGS` lets you list backup endpoints (OpenRouter, Together, etc.) that are tried if the primary fails
+- **Response caching**: identical prompts (common phrases like "I spent Rs 50 on dinner") are cached for 5 minutes — no API call on repeat
+- **Circuit breakers**: after 3 consecutive failures an endpoint is locked out for 60 seconds; one trial request is allowed after cooldown
+- **Mock mode**: `RECEIPT_MOCK=true` returns synthetic drafts without any LLM key (development only, never in production)
 
 ---
 
@@ -398,7 +340,6 @@ Coming with the auth page:
 | `npm run dev` | Hot-reloading dev server via `tsx watch` |
 | `npm run build` | Type-checks and compiles TypeScript to `dist/` |
 | `npm start` | Runs the compiled server — `node dist/server.js` |
-| `npm run typecheck` | *(add if desired)* `tsc --noEmit` |
 
 The build is `tsc` with **`strict`**, `noUncheckedIndexedAccess` and `noImplicitOverride`
 switched on — so the compiler catches the mistakes that would otherwise show up as wrong
@@ -406,22 +347,27 @@ balances later.
 
 ---
 
+## 🛡️ Security notes
+
+- **Helmet** sets standard HTTP security headers
+- **CORS** is scoped to a single origin, never `*`
+- **Refresh tokens** are HttpOnly cookies, rotated on every use, with reuse detection that revokes all sessions on theft
+- **Access tokens** are short-lived JWTs (default 15 minutes)
+- **Body limit** of 10 kb blocks oversized payloads
+- **Fail-fast config** — no silent defaults for database URI or JWT secret
+- **Generic 500s** — stack traces never reach the client
+- **Zod at the edge** — nothing unvalidated reaches MongoDB
+
+---
+
 ## 🧭 Roadmap
 
 | Version | Planned additions |
 | :--- | :--- |
-| **1.0** | ✅ Transaction CRUD &nbsp;·&nbsp; ⏳ Auth &nbsp;·&nbsp; ⏳ Dashboard stats &nbsp;·&nbsp; ⏳ Charts &nbsp;·&nbsp; ⏳ Currency conversion |
+| **1.0** | ✅ Transaction CRUD · ✅ Auth · ✅ Voice-to-ledger · ✅ Investments vault · ✅ Scrapbook stickers |
 | **1.1** | Category budgets with progress "ink bars", CSV export of the ledger |
 | **1.2** | Recurring transactions, custom categories |
 | **2.0** | Savings goals ("jars"), PDF month-end summary styled as a journal spread, receipt photos as scrapbook clippings |
-
-Endpoint-shaped goals for the backend:
-- `POST /api/auth/register` · `POST /api/auth/login` · `GET /api/auth/me`
-- `GET /api/stats/summary` · `GET /api/stats/by-category` · `GET /api/stats/monthly-trend`
-- `PATCH /api/users/currency` · `GET /api/rates?base=USD` *(cached proxy)*
-
-> **📌 Remember:** stored data is never changed by currency conversion — it happens only at
-> display time, in the frontend.
 
 ---
 
@@ -438,11 +384,11 @@ Endpoint-shaped goals for the backend:
 
 | Term | Meaning |
 | :--- | :--- |
-| **Aggregation pipeline** | A sequence of MongoDB stages (`$match`, `$group`, `$sort`) that turns documents into summarised results. |
 | **Minor units** | The smallest denomination of a currency — cents, pence, rupees. Integers, so arithmetic is exact. |
 | **ISO 4217** | The three-letter standard for currency codes: `USD`, `EUR`, `LKR`. |
 | **Zod** | A TypeScript-first schema library that validates at runtime and infers types at compile time. |
-| **Helmet** | Express middleware that sets secure HTTP headers by default. |
+| **Circuit breaker** | Temporarily locks out a failing LLM provider so the app doesn't keep waiting on dead timeouts. |
+| **ReceiptDraft** | The shared JSON shape (type, amountMinor, currency, category, date, note) used by both voice and receipt parsing. |
 
 ---
 
