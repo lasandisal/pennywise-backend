@@ -23,6 +23,9 @@
   <a href="https://docs.google.com/videos/d/1Vna6yeOrJYkXf_RyhPPGlaaT9_OcxYTr2AeTBzW61S0/play?usp=sharing">
     <img src="https://img.shields.io/badge/watch%20demo-Google%20Drive-4285F4?style=for-the-badge&logo=googledrive&logoColor=white" alt="Demo video" />
   </a>
+  <a href="https://drive.google.com/file/d/1llY_EJdU4OSOPtvxvn_FLprOsIn9caED/view?usp=sharing">
+    <img src="https://img.shields.io/badge/read%20documentation-Google%20Drive-34A853?style=for-the-badge&logo=googledrive&logoColor=white" alt="Project documentation" />
+  </a>
 </p>
 
 <p align="center">
