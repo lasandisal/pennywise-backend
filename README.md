@@ -28,6 +28,7 @@
 <p align="center">
   <a href="#-what-lives-here">🗂️ What lives here</a> ·
   <a href="#-features">✨ Features</a> ·
+  <a href="#-what-i-learned">🎓 What I learned</a> ·
   <a href="#-getting-started">🚀 Getting started</a> ·
   <a href="#-api-reference">📌 API reference</a> ·
   <a href="#-data-models">🧾 Data models</a> ·
@@ -83,6 +84,47 @@ pages themselves are rendered by the [frontend](https://github.com/lasandisal/pe
 | **🎙️ Voice-to-ledger** | `POST /api/voice/parse`, `GET /api/voice/status` | Browser speech → transcript → LLM draft → pre-fills the pin form. Backed by Gemini (configurable via `LLM_FALLBACK_CONFIGS`), with response caching and circuit breakers |
 | **💰 Investments vault** | `POST/GET/PATCH/DELETE /api/investments` | Savings pots, funds, stocks — stored as integer minor units, never mixed into the monthly ledger |
 | **🏷️ Scrapbook stickers** | `GET /api/stickers` | Computed stamps: first pin, ten entries, 7-day / 30-day streaks, first holding, savings pot |
+
+## 🎓 What I learned
+
+Building the backend taught me how to design a dependable API rather than only
+implementing individual endpoints:
+
+- **Runtime validation with Zod** — I learned that TypeScript types disappear at
+  runtime, so external input still needs validation. Zod schemas validate request
+  bodies and query parameters at the API boundary, reject unknown fields, transform
+  values such as currency codes, and infer useful TypeScript types.
+- **Layered API design** — I learned to keep routes focused on HTTP concerns,
+  controllers focused on request/response handling, services focused on business
+  rules, and models focused on persistence.
+- **LLM-assisted product features** — I learned how an LLM can turn natural-language
+  voice input into a structured `ReceiptDraft` that the user can review. I also
+  learned that prompts must define the task, expected JSON shape, allowed categories,
+  dates, currencies, and safe handling of untrusted transcript content.
+- **LLM provider abstraction** — I learned how to support OpenAI-compatible providers
+  and Gemini through one configuration layer, with provider detection and fallback
+  endpoints instead of coupling the application to one vendor.
+- **Reliable AI integrations** — I learned to add timeouts, response caching, mock
+  mode for development, explicit error mapping, and circuit breakers so an external
+  model outage does not make the whole API unpredictable.
+- **Authentication and session security** — I learned how short-lived JWT access
+  tokens, HttpOnly refresh cookies, refresh-token rotation, reuse detection, and
+  session revocation work together.
+- **Secure API defaults** — I learned how Helmet, restricted CORS, body-size limits,
+  fail-fast configuration, generic server errors, and authorization middleware
+  reduce common attack and reliability risks.
+- **Financial data modelling** — I learned why money should be stored as positive
+  integer minor units with an ISO 4217 currency code, instead of floating-point
+  decimals that can introduce rounding errors.
+- **MongoDB with Mongoose** — I learned how to model transactions, investments,
+  users, and refresh sessions, keep investments separate from ledger totals, and
+  calculate derived sticker achievements instead of storing redundant state.
+- **Timezone-aware business rules** — I learned that streaks and relative dates must
+  use the user's local timezone and the timestamp supplied by the client, rather
+  than assuming the server's timezone.
+- **TypeScript compiler discipline** — I learned how strict compiler settings such as
+  `noUncheckedIndexedAccess` expose unsafe assumptions before they become incorrect
+  balances or broken responses.
 
 ---
 
