@@ -362,9 +362,23 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
         if (typeof message.content === 'string') {
           return [{ text: `${role}: ${message.content}` }]
         }
-        return message.content.map((part) =>
-          part.type === 'text' ? { text: `${role}: ${part.text}` } : part
-        )
+        return message.content.map((part) => {
+          if (part.type === 'text') {
+            return { text: `${role}: ${part.text}` }
+          }
+
+          const match = /^data:([^;]+);base64,(.+)$/.exec(part.image_url.url)
+          if (!match) {
+            throw httpError(400, 'The receipt image format is not supported.')
+          }
+
+          return {
+            inlineData: {
+              mimeType: match[1],
+              data: match[2],
+            },
+          }
+        })
       })
 
       requestBody = JSON.stringify({
@@ -462,8 +476,18 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
     return content
   }
 
-  throw httpError(
-    502,
-    `All LLM providers failed: ${errors.join('; ')}`
-  )
+  const details = errors.join('; ')
+
+  if (errors.some((error) => /invalid API key|HTTP 400|HTTP 404/.test(error))) {
+    throw httpError(
+      500,
+      `The receipt reader configuration is invalid. Check the model name and API key. (${details})`,
+    )
+  }
+
+  if (errors.some((error) => /out of credit|rate limited/.test(error))) {
+    throw httpError(503, `The receipt reader is temporarily unavailable. (${details})`)
+  }
+
+  throw httpError(502, `Could not reach the receipt reader. (${details})`)
 }

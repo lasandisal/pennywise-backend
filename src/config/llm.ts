@@ -77,7 +77,7 @@ export function getLlmConfigs(): LlmConfig[] {
     if (!raw || typeof raw !== 'object') continue
 
     const cfg = raw as Record<string, string>
-    if (!cfg.apiKey?.trim()) continue
+    if (!cfg.apiKey?.trim() || cfg.apiKey.trim() === '...') continue
 
     const base = (cfg.baseUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
 

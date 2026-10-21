@@ -44,6 +44,16 @@ app.use('/api/receipts', receiptRoutes)
 
 app.use(express.json({ limit: '10kb'}));
 
+const apiHealth = (_req: express.Request, res: express.Response) => {
+  res.status(200).json({
+    success: true,
+    message: 'Pennywise API is running',
+  })
+}
+
+app.get('/', apiHealth)
+app.get('/api', apiHealth)
+
 app.use('/api/auth', authRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/health', healthRoutes);

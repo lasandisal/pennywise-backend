@@ -40,13 +40,19 @@ const activityEventSchema = new Schema<IActivityEvent>(
     transactionId: { type: Schema.Types.ObjectId, ref: 'Transaction' },
     investmentId: { type: Schema.Types.ObjectId, ref: 'Investment' },
     metadata: { type: Schema.Types.Mixed },
-    sourceKey: { type: String, trim: true, index: true },
+    sourceKey: { type: String, trim: true },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 )
 
 activityEventSchema.index({ userId: 1, occurredAt: -1, _id: -1 })
-activityEventSchema.index({ userId: 1, sourceKey: 1 }, { unique: true, sparse: true })
+activityEventSchema.index(
+  { userId: 1, sourceKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { sourceKey: { $exists: true } },
+  },
+)
 
 export const ActivityEvent = mongoose.model<IActivityEvent>(
   'ActivityEvent',
