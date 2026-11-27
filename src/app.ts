@@ -15,6 +15,7 @@ import voiceRoutes from './routes/voice.routes.js'
 import investmentRoutes from './routes/investment.routes.js'
 import stickerRoutes from './routes/sticker.routes.js'
 import activityEventRoutes from './routes/activity-event.routes.js'
+import { connectToDatabase } from './config/database.js'
 
 const app = express();
 
@@ -30,6 +31,21 @@ app.use(
     credentials: true,
   }),
 )
+
+// Serverless hosts such as Vercel never run server.ts, so the database is opened lazily
+// on the first request of each instance. Skipped everywhere else, so local development
+// and long-running hosts behave exactly as before.
+if (process.env.VERCEL) {
+  app.use(async (_req, _res, next) => {
+    try {
+      await connectToDatabase()
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+}
+
 
 /**
  * Mounted BEFORE the global body parser on purpose.
