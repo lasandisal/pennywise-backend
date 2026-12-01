@@ -8,6 +8,7 @@ import {
   logoutAllController,
   currentUserController,
   verifyEmailController,
+  resendVerificationController,
   forgotPasswordController,
   resetPasswordController,
 } from '../controllers/auth.controller.js'
@@ -25,6 +26,7 @@ router.post('/logout', requireTrustedOrigin(), logoutController)
 router.post('/register', registerController)
 router.post('/login', loginController)
 router.post('/verify-email', verifyEmailController)
+router.post('/resend-verification', resendVerificationController)
 router.post('/forgot-password', forgotPasswordController)
 router.post('/reset-password', resetPasswordController)
 

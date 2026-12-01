@@ -314,6 +314,7 @@ import {
   loginUser,
   createAccessToken,
   verifyEmail,
+  resendEmailVerification,
   requestPasswordReset,
   resetPassword,
 } from '../services/auth.service.js'
@@ -469,6 +470,24 @@ export const verifyEmailController: RequestHandler = async (req, res, next) => {
   try {
     await verifyEmail(parsed.data.email, parsed.data.code)
     res.status(200).json({ success: true, message: 'Email verified. You can now sign in.' })
+  } catch (error) {
+    if (sendServiceError(res, error)) return
+    next(error)
+  }
+}
+
+export const resendVerificationController: RequestHandler = async (req, res, next) => {
+  const parsed = emailSchema.safeParse(req.body.email)
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: 'Enter a valid email address' })
+    return
+  }
+  try {
+    await resendEmailVerification(parsed.data)
+    res.status(200).json({
+      success: true,
+      message: 'If that email needs verification, a new code has been sent.',
+    })
   } catch (error) {
     if (sendServiceError(res, error)) return
     next(error)

@@ -139,18 +139,19 @@ export async function loginUser(data: LoginData) {
     throw httpError(403, 'This account has been disabled')
   }
 
-  // Existing accounts created before email verification was introduced remain
-  // usable; only explicitly unverified new accounts must complete OTP verification.
-  if (user.emailVerified === false) {
-    throw httpError(403, 'Please verify your email before signing in')
-  }
-
   if (Buffer.byteLength(data.password, 'utf8') > PASSWORD_MAX_BYTES) {
     throw invalid()
   }
 
   if (!(await bcrypt.compare(data.password, user.passwordHash))) {
     throw invalid()
+  }
+
+  // Existing accounts created before email verification was introduced remain
+  // usable; only explicitly unverified new accounts must complete OTP verification.
+  if (user.emailVerified === false) {
+    await issueOtp(user.id, user.email, 'email_verification')
+    throw httpError(403, 'Please verify your email before signing in')
   }
 
   return {
@@ -176,6 +177,13 @@ export async function verifyEmail(email: string, code: string) {
     User.updateOne({ _id: user._id }, { $set: { emailVerified: true } }),
     AuthOtp.updateOne({ _id: otp._id }, { $set: { consumedAt: new Date() } }),
   ])
+}
+
+export async function resendEmailVerification(email: string) {
+  const user = await User.findOne({ email: normaliseEmail(email) }).exec()
+  if (user && user.status === 'active' && user.emailVerified === false) {
+    await issueOtp(user.id, user.email, 'email_verification')
+  }
 }
 
 export async function requestPasswordReset(email: string) {
