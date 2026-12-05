@@ -172,10 +172,15 @@ COOKIE_SAME_SITE=lax          # lax (dev) or none (cross-site prod)
 COOKIE_SECURE=false           # false (dev) or true (prod/HTTPS)
 
 # LLM — voice & receipt parser
-OPENAI_API_KEY=your-gemini-api-key-here      # or any OpenAI-compatible key
+OPENAI_API_KEY=your-google-gemini-api-key    # or any OpenAI-compatible key
 OPENAI_MODEL=gemini-3.8-flash                # model name
 OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta   # Gemini endpoint
 LLM_TIMEOUT_MS=90000
+
+# For Gemini, use a Google AI Studio / Google Cloud API key for a project that
+# has the Generative Language API enabled and available quota. The `OPENAI_`
+# variable names are retained for compatibility; they do not change which
+# provider validates the key.
 
 # Optional LLM fallbacks (used if the primary is down)
 # LLM_FALLBACK_CONFIGS='[
@@ -197,9 +202,9 @@ NODE_ENV=development
 | `REFRESH_TOKEN_TTL_DAYS` | — | `7` | Refresh-session lifetime in days |
 | `COOKIE_SAME_SITE` | — | `lax` | `lax` / `strict` / `none` |
 | `COOKIE_SECURE` | — | `false` | `true` requires HTTPS |
-| `OPENAI_API_KEY` | — | — | LLM key; voice/receipt parsing falls back to mock mode without it |
+| `OPENAI_API_KEY` | — | — | Provider API key; must be a Google Gemini key when `OPENAI_BASE_URL` points to Gemini |
 | `OPENAI_MODEL` | — | `gpt-4o-mini` | Model name |
-| `OPENAI_BASE_URL` | — | `https://api.openai.com/v1` | Provider base URL; set to Gemini's `generativelanguage.googleapis.com/v1beta` for Gemini |
+| `OPENAI_BASE_URL` | — | `https://api.openai.com/v1` | Provider base URL; set to `https://generativelanguage.googleapis.com/v1beta` for Gemini |
 | `LLM_TIMEOUT_MS` | — | `90000` | Per-request timeout in ms |
 | `LLM_FALLBACK_CONFIGS` | — | — | JSON array of backup LLM endpoints |
 | `RECEIPT_MOCK` | — | `false` | `true` enables stub readings without an LLM key (dev only) |

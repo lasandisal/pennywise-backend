@@ -334,6 +334,11 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
   const errors: string[] = []
 
   for (const config of configs) {
+    if (config.type === 'gemini' && !config.apiKey.startsWith('AIza')) {
+      errors.push(`${config.label}: key is not in Google API key format`)
+      continue
+    }
+
     if (isCircuitOpen(config.baseUrl)) {
       errors.push(`${config.label}: circuit open`)
       continue
@@ -350,39 +355,48 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
     let requestBody: string
 
     if (config.type === 'gemini') {
-      // Gemini: POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}
-      requestUrl = `${config.baseUrl}/models/${config.model}:generateContent?key=${config.apiKey}`
+      // Gemini accepts the API key in this header instead of the URL query string.
+      requestUrl = `${config.baseUrl}/models/${config.model}:generateContent`
       requestHeaders = {
         'Content-Type': 'application/json',
+        'x-goog-api-key': config.apiKey,
       }
 
-      // Flatten chat messages into Gemini's parts format.
-      const parts = messages.flatMap((message) => {
-        const role = message.role === 'system' ? 'user' : message.role
-        if (typeof message.content === 'string') {
-          return [{ text: `${role}: ${message.content}` }]
-        }
-        return message.content.map((part) => {
-          if (part.type === 'text') {
-            return { text: `${role}: ${part.text}` }
-          }
+      const systemInstruction = messages
+        .filter((message) => message.role === 'system')
+        .map((message) => message.content)
+        .join('\n')
+      const contents = messages
+        .filter((message) => message.role !== 'system')
+        .map((message) => ({
+          role: 'user',
+          parts:
+            typeof message.content === 'string'
+              ? [{ text: message.content }]
+              : message.content.map((part) => {
+                  if (part.type === 'text') {
+                    return { text: part.text }
+                  }
 
-          const match = /^data:([^;]+);base64,(.+)$/.exec(part.image_url.url)
-          if (!match) {
-            throw httpError(400, 'The receipt image format is not supported.')
-          }
+                  const match = /^data:([^;]+);base64,(.+)$/.exec(part.image_url.url)
+                  if (!match) {
+                    throw httpError(400, 'The receipt image format is not supported.')
+                  }
 
-          return {
-            inlineData: {
-              mimeType: match[1],
-              data: match[2],
-            },
-          }
-        })
-      })
+                  return {
+                    inlineData: {
+                      mimeType: match[1],
+                      data: match[2],
+                    },
+                  }
+                }),
+        }))
 
       requestBody = JSON.stringify({
-        contents: [{ role: 'user', parts }],
+        ...(systemInstruction
+          ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
+          : {}),
+        contents,
         generationConfig: { temperature: 0 },
       })
     } else {
@@ -433,13 +447,15 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
       recordCircuitFailure(config.baseUrl)
 
       if (response.status === 429) {
-        if (/insufficient_quota|no credits|billing/i.test(detail)) {
+        if (/insufficient_quota|quota|no credits|billing/i.test(detail)) {
           errors.push(`${config.label}: out of credit`)
         } else {
           errors.push(`${config.label}: rate limited`)
         }
       } else if (response.status === 401) {
         errors.push(`${config.label}: invalid API key`)
+      } else if (response.status === 403) {
+        errors.push(`${config.label}: project access denied or API unavailable`)
       } else {
         errors.push(`${config.label}: HTTP ${response.status}`)
       }
@@ -478,15 +494,25 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
 
   const details = errors.join('; ')
 
-  if (errors.some((error) => /invalid API key|HTTP 400|HTTP 404/.test(error))) {
+  if (
+    errors.some((error) =>
+      /key is not in Google API key format|invalid API key|project access denied|HTTP 400|HTTP 404/.test(
+        error,
+      ),
+    )
+  ) {
     throw httpError(
       500,
-      `The receipt reader configuration is invalid. Check the model name and API key. (${details})`,
+      `The receipt reader configuration is invalid. Check the model, API key, and Google project access. (${details})`,
     )
   }
 
   if (errors.some((error) => /out of credit|rate limited/.test(error))) {
     throw httpError(503, `The receipt reader is temporarily unavailable. (${details})`)
+  }
+
+  if (errors.some((error) => /timeout after/.test(error))) {
+    throw httpError(504, `The receipt reader took too long to respond. (${details})`)
   }
 
   throw httpError(502, `Could not reach the receipt reader. (${details})`)
