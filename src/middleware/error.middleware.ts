@@ -11,11 +11,35 @@ const CLIENT_ERRORS: Record<string, string> = {
 
 export const errorHandler: ErrorRequestHandler = (
   error,
-  _req,
+  req,
   res,
   _next,
 ) => {
-  console.error('API error:', error)
+  const flagged = error as {
+    status?: number
+    statusCode?: number
+    type?: string
+    message?: string
+    name?: string
+    code?: string | number
+  }
+
+  if (req.method === 'POST' && req.path === '/api/receipts/parse') {
+    const rawRequestId = req.get('x-vercel-id')
+    const requestId =
+      rawRequestId && /^[A-Za-z0-9_.-]{1,128}$/.test(rawRequestId)
+        ? rawRequestId
+        : undefined
+
+    console.error('[receipt.parse] unhandled request error', {
+      requestId,
+      statusCode: flagged.status ?? flagged.statusCode ?? 500,
+      errorType: flagged.type ?? flagged.name ?? 'UnknownError',
+      errorCode: flagged.code,
+    })
+  } else {
+    console.error('API error:', error)
+  }
 
   if (
     error instanceof mongoose.Error.ValidationError ||
@@ -55,13 +79,6 @@ export const errorHandler: ErrorRequestHandler = (
   // An error that already knows its status is one of ours, or one raised by the body
   // parser before any handler ran. Both deserve to be reported accurately rather than
   // flattened into a 500: an oversized upload is the caller's problem, not a fault.
-  const flagged = error as {
-    status?: number
-    statusCode?: number
-    type?: string
-    message?: string
-  }
-
   const status = flagged.status ?? flagged.statusCode
 
   if (typeof status === 'number' && status >= 400 && status < 500) {

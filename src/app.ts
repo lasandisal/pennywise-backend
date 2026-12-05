@@ -21,6 +21,45 @@ const app = express();
 
 app.use(helmet());
 
+app.use((req, res, next) => {
+  if (req.method !== 'POST' || req.path !== '/api/receipts/parse') {
+    next()
+    return
+  }
+
+  const rawRequestId = req.get('x-vercel-id')
+  const requestId =
+    rawRequestId && /^[A-Za-z0-9_.-]{1,128}$/.test(rawRequestId)
+      ? rawRequestId
+      : undefined
+  let responseFinished = false
+
+  req.once('aborted', () => {
+    console.error('[receipt.parse] request aborted', { requestId })
+  })
+
+  res.once('finish', () => {
+    responseFinished = true
+
+    if (res.statusCode >= 400) {
+      console.error('[receipt.parse] request failed', {
+        requestId,
+        statusCode: res.statusCode,
+      })
+    }
+  })
+
+  res.once('close', () => {
+    if (!responseFinished) {
+      console.error('[receipt.parse] connection closed before response', {
+        requestId,
+      })
+    }
+  })
+
+  next()
+})
+
 app.use(
   cors({
     // Same value the origin guard enforces, read from one place.
