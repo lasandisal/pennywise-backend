@@ -60,7 +60,11 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
     payload = jwt.verify(token, secret, {
       algorithms: ['HS256'],
     }) as JwtPayload
-  } catch {
+  } catch (error) {
+    if (error instanceof jwt.TokenExpiredError) {
+      return sendUnauthorized(res, 'Access token expired')
+    }
+
     return sendUnauthorized(res, 'Invalid or expired token')
   }
 
