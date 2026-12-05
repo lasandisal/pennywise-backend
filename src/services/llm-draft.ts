@@ -334,11 +334,6 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
   const errors: string[] = []
 
   for (const config of configs) {
-    if (config.type === 'gemini' && !config.apiKey.startsWith('AIza')) {
-      errors.push(`${config.label}: key is not in Google API key format`)
-      continue
-    }
-
     if (isCircuitOpen(config.baseUrl)) {
       errors.push(`${config.label}: circuit open`)
       continue
@@ -496,9 +491,7 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
 
   if (
     errors.some((error) =>
-      /key is not in Google API key format|invalid API key|project access denied|HTTP 400|HTTP 404/.test(
-        error,
-      ),
+      /invalid API key|project access denied|HTTP 400|HTTP 404/.test(error),
     )
   ) {
     throw httpError(
