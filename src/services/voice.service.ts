@@ -64,6 +64,11 @@ export async function parseVoiceTranscript(
   } catch (error) {
     const known = error as { statusCode?: number; message?: string }
 
+    console.error('[voice.parse] LLM request failed', {
+      statusCode: known.statusCode ?? null,
+      message: known.message ?? 'Unknown error',
+    })
+
     if (known.statusCode === 504) {
       throw httpError(504, 'The dictation reader took too long. Try again.')
     }
