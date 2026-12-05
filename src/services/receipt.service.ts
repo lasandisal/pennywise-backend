@@ -82,6 +82,11 @@ export async function parseReceiptImage(
   } catch (error) {
     const known = error as { statusCode?: number; message?: string }
 
+    console.error('[receipt.parse] LLM request failed', {
+      statusCode: known.statusCode ?? null,
+      message: known.message ?? 'Unknown error',
+    })
+
     if (known.statusCode === 504) {
       throw httpError(504, 'Reading the receipt took too long. Try again.')
     }
