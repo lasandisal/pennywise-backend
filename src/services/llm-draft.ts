@@ -441,7 +441,9 @@ export async function completeChat(messages: ChatMessage[]): Promise<string> {
 
       recordCircuitFailure(config.baseUrl)
 
-      if (response.status === 429) {
+      if (response.status === 402) {
+        errors.push(`${config.label}: payment required or out of credit`)
+      } else if (response.status === 429) {
         if (/insufficient_quota|quota|no credits|billing/i.test(detail)) {
           errors.push(`${config.label}: out of credit`)
         } else {
