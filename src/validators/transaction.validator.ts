@@ -74,6 +74,7 @@ export const transactionQuerySchema = z.object({
   category: z.string().trim().min(1).max(50).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
+  archived: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 })

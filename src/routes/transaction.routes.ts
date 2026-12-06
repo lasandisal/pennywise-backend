@@ -6,6 +6,7 @@ import {
   getTransactionController,
   updateTransactionController,
   deleteTransactionController,
+  restoreTransactionController,
 } from '../controllers/transaction.controller.js'
 import { requireAuth } from '../middleware/auth.middleware.js'
 
@@ -20,6 +21,8 @@ router
   .route('/')
   .post(createTransactionController)
   .get(listTransactionsController)
+
+router.post('/:id/restore', restoreTransactionController)
 
 router
   .route('/:id')

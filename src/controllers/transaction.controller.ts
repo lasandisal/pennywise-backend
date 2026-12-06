@@ -6,6 +6,7 @@ import {
   getTransactionById,
   updateTransaction,
   deleteTransaction,
+  restoreTransaction,
 } from '../services/transaction.service.js'
 
 import {
@@ -231,6 +232,33 @@ export async function deleteTransactionController(
     }
 
     return res.status(204).send()
+  } catch (error) {
+    next(error)
+  }
+}
+
+export async function restoreTransactionController(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    if (!req.userId) {
+      return sendMissingUser(res)
+    }
+
+    const id = getTransactionId(req, res)
+    if (!id) return
+
+    const transaction = await restoreTransaction(id, req.userId)
+    if (!transaction) {
+      return sendError(res, 404, 'Archived transaction not found')
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: transaction,
+    })
   } catch (error) {
     next(error)
   }

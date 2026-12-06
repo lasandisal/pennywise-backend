@@ -20,6 +20,7 @@ interface TransactionFilters {
   q?: string
   from?: string
   to?: string
+  archived?: boolean
   page: number
   limit: number
 }
@@ -128,7 +129,7 @@ export async function listTransactions(filters: TransactionFilters) {
 
   const query: QueryFilter<ITransaction> = {
     userId: new mongoose.Types.ObjectId(filters.userId),
-    archivedAt: null,
+    archivedAt: filters.archived ? { $ne: null } : null,
   }
 
   if (filters.type) query.type = filters.type
@@ -232,4 +233,50 @@ export async function deleteTransaction(id: string, userId: string) {
   }
 
   return transaction
+}
+
+export async function restoreTransaction(id: string, userId: string) {
+  const query = ownedTransactionQuery(id, userId)
+  if (!query) return null
+
+  const restoredAt = new Date()
+  const session = await mongoose.startSession()
+
+  try {
+    let restoredTransaction: ITransaction | null = null
+
+    await session.withTransaction(async () => {
+      const transaction = await Transaction.findOneAndUpdate(
+        { ...query, archivedAt: { $ne: null } },
+        {
+          $set: {
+            archivedAt: null,
+            archivedBy: null,
+            archiveReason: null,
+          },
+        },
+        { new: true, runValidators: true, session },
+      ).exec()
+
+      if (!transaction) return
+
+      await recordActivityEvent({
+        userId,
+        type: 'transaction_restored',
+        amountMinor: transaction.amountMinor,
+        currency: transaction.currency,
+        description: transaction.description,
+        occurredAt: restoredAt,
+        transactionId: String(transaction._id),
+        sourceKey: `transaction:${transaction._id}:restored:${restoredAt.toISOString()}`,
+        metadata: { category: transaction.category },
+        session,
+      })
+      restoredTransaction = transaction
+    })
+
+    return restoredTransaction
+  } finally {
+    await session.endSession()
+  }
 }
