@@ -34,9 +34,42 @@ interface CreateTransactionData {
   date: Date
 }
 
+interface DuplicateTransactionData extends Omit<CreateTransactionData, 'date'> {
+  dayStart: Date
+  dayEnd: Date
+}
+
 // userId is deliberately excluded: on an update, ownership is decided by the token,
 // never by the payload, so an entry can never be handed to a different user.
 type UpdateTransactionData = Partial<Omit<CreateTransactionData, 'userId'>>
+
+function normalizeDescription(value?: string): string {
+  return (value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+export async function hasMatchingTransaction(data: DuplicateTransactionData) {
+  if (!mongoose.isValidObjectId(data.userId)) {
+    throw new Error('hasMatchingTransaction requires a valid userId')
+  }
+
+  const candidates = await Transaction.find({
+    userId: new mongoose.Types.ObjectId(data.userId),
+    archivedAt: null,
+    type: data.type,
+    amountMinor: data.amountMinor,
+    currency: data.currency,
+    category: data.category,
+    date: { $gte: data.dayStart, $lte: data.dayEnd },
+  })
+    .select('description')
+    .lean()
+    .exec()
+
+  const description = normalizeDescription(data.description)
+  return candidates.some(
+    (candidate) => normalizeDescription(candidate.description) === description,
+  )
+}
 
 function ownedTransactionQuery(
   id: string,
@@ -73,6 +106,7 @@ export async function createTransaction(data: CreateTransactionData) {
     description: transaction.description,
     occurredAt: transaction.date,
     transactionId: String(transaction._id),
+    sourceKey: `transaction:${transaction._id}:created`,
   })
 
   return transaction

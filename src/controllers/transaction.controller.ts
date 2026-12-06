@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import {
   createTransaction,
+  hasMatchingTransaction,
   listTransactions,
   getTransactionById,
   updateTransaction,
@@ -63,11 +64,27 @@ export async function createTransactionController(
       )
     }
 
+    const { duplicateCheck, ...transactionData } = result.data
+    if (
+      duplicateCheck &&
+      !duplicateCheck.allowDuplicate &&
+      await hasMatchingTransaction({
+        ...transactionData,
+        userId: req.userId,
+        dayStart: duplicateCheck.dayStart,
+        dayEnd: duplicateCheck.dayEnd,
+      })
+    ) {
+      return res.status(409).json({
+        success: false,
+        code: 'POSSIBLE_DUPLICATE',
+        message:
+          'A similar entry is already in your ledger for this day. Check it before adding another.',
+      })
+    }
+
     // userId comes from the verified token only -- never from result.data.
-    const transaction = await createTransaction({
-      ...result.data,
-      userId: req.userId,
-    })
+    const transaction = await createTransaction({ ...transactionData, userId: req.userId })
 
     return res.status(201).json({
       success: true,

@@ -11,6 +11,17 @@ const currencySchema = z
 .regex(/^[A-Za-z]{3}$/, 'Currency must be a 3-letter code')
 .transform((value) => value.toUpperCase());
 
+const duplicateCheckSchema = z
+.object({
+  dayStart: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+  dayEnd: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+  allowDuplicate: z.boolean().default(false),
+})
+.strict()
+.refine((value) => value.dayStart < value.dayEnd, {
+  message: 'Duplicate-check day must end after it starts',
+});
+
 export const createTransactionSchema = z
 .object({
   type: transactionTypeSchema,
@@ -29,6 +40,7 @@ export const createTransactionSchema = z
 
   date: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
 
+  duplicateCheck: duplicateCheckSchema.optional(),
 })
 .strict();
 

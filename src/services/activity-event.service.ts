@@ -153,7 +153,7 @@ async function addHistoricalActivity(userId: string) {
 
 export async function recordActivityEvent(data: CreateActivityEventData) {
   const { session, ...event } = data
-  const [created] = await ActivityEvent.create([{
+  const document = {
     ...event,
     userId: new mongoose.Types.ObjectId(event.userId),
     transactionId: event.transactionId
@@ -162,7 +162,28 @@ export async function recordActivityEvent(data: CreateActivityEventData) {
     investmentId: event.investmentId
       ? new mongoose.Types.ObjectId(event.investmentId)
       : undefined,
-  }], { session })
+  }
+
+  if (event.sourceKey) {
+    const filter = { userId: document.userId, sourceKey: event.sourceKey }
+    try {
+      const created = await ActivityEvent.findOneAndUpdate(
+        filter,
+        { $setOnInsert: document },
+        { upsert: true, new: true, session },
+      ).exec()
+      if (created) return created
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error
+      const existing = await ActivityEvent.findOne(filter).session(session ?? null).exec()
+      if (existing) return existing
+      throw error
+    }
+
+    throw new Error('Activity event upsert returned no document')
+  }
+
+  const [created] = await ActivityEvent.create([document], { session })
   return created
 }
 
