@@ -27,6 +27,7 @@ interface TransactionFilters {
 
 interface CreateTransactionData {
   userId: string
+  clientId?: string
   type: TransactionType
   amountMinor: number
   currency: string
@@ -94,10 +95,30 @@ export async function createTransaction(data: CreateTransactionData) {
     throw new Error('createTransaction requires a valid userId')
   }
 
-  const transaction = await Transaction.create({
-    ...data,
-    userId: new mongoose.Types.ObjectId(data.userId),
-  })
+  if (data.clientId) {
+    const existing = await Transaction.findOne({
+      userId: new mongoose.Types.ObjectId(data.userId),
+      clientId: data.clientId,
+    }).exec()
+    if (existing) return existing
+  }
+
+  let transaction: ITransaction
+  try {
+    transaction = await Transaction.create({
+      ...data,
+      userId: new mongoose.Types.ObjectId(data.userId),
+    })
+  } catch (error) {
+    if (data.clientId) {
+      const existing = await Transaction.findOne({
+        userId: new mongoose.Types.ObjectId(data.userId),
+        clientId: data.clientId,
+      }).exec()
+      if (existing) return existing
+    }
+    throw error
+  }
 
   await recordActivityEvent({
     userId: data.userId,

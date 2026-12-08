@@ -8,6 +8,7 @@ export type TransactionType = 'income' | 'expense';
 
 export interface ITransaction extends Document {
   userId: mongoose.Types.ObjectId
+  clientId?: string
   type: TransactionType;
   amountMinor: number;
   currency: string;
@@ -28,6 +29,11 @@ const transactionSchema = new Schema<ITransaction>(
       ref: 'User',
       required: true,
       index: true,
+    },
+    clientId: {
+      type: String,
+      trim: true,
+      maxlength: 100,
     },
     type: {
       type: String,
@@ -83,6 +89,15 @@ const transactionSchema = new Schema<ITransaction>(
 transactionSchema.index(
   { category: 'text', description: 'text', currency: 'text' },
   { name: 'transaction_search_text' },
+)
+
+transactionSchema.index(
+  { userId: 1, clientId: 1 },
+  {
+    name: 'transaction_user_client_id_unique',
+    unique: true,
+    partialFilterExpression: { clientId: { $type: 'string' } },
+  },
 )
 
 export const Transaction = mongoose.model<ITransaction>(

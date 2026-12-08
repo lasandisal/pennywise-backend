@@ -24,6 +24,7 @@ const duplicateCheckSchema = z
 
 export const createTransactionSchema = z
 .object({
+  clientId: z.string().uuid().optional(),
   type: transactionTypeSchema,
 
   amountMinor: z

@@ -67,6 +67,7 @@ export async function createTransactionController(
 
     const { duplicateCheck, ...transactionData } = result.data
     if (
+      !transactionData.clientId &&
       duplicateCheck &&
       !duplicateCheck.allowDuplicate &&
       await hasMatchingTransaction({
