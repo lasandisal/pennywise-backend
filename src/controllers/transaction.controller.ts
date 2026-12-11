@@ -195,15 +195,25 @@ export async function updateTransactionController(
       )
     }
 
-    const transaction = await updateTransaction(id, req.userId, result.data)
+    const outcome = await updateTransaction(id, req.userId, result.data)
 
-    if (!transaction) {
+    if (outcome.conflict) {
+      return res.status(409).json({
+        success: false,
+        code: 'TRANSACTION_CONFLICT',
+        message:
+          'This entry changed elsewhere. Your edit was not applied; review the latest version before trying again.',
+        data: { current: outcome.conflict },
+      })
+    }
+
+    if (!outcome.transaction) {
       return sendError(res, 404, 'Transaction not found')
     }
 
     return res.status(200).json({
       success: true,
-      data: transaction,
+      data: outcome.transaction,
     })
   } catch (error) {
     next(error)

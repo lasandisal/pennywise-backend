@@ -47,6 +47,7 @@ export const createTransactionSchema = z
 
 export const updateTransactionSchema = z
 .object({
+  expectedRevision: z.number().int().nonnegative().optional(),
   type: transactionTypeSchema.optional(),
   amountMinor: z
   .number()
@@ -65,9 +66,13 @@ export const updateTransactionSchema = z
 .optional(),
 })
 .strict()
-.refine((data) => Object.keys(data).length > 0, {
+.refine(
+  ({ expectedRevision: _expectedRevision, ...fields }) =>
+    Object.keys(fields).length > 0,
+  {
   message: 'At least one field must be provided for update'
-})
+  },
+)
 
 export const transactionQuerySchema = z.object({
   q: z.string().trim().min(1).max(100).optional(),

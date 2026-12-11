@@ -43,7 +43,9 @@ interface DuplicateTransactionData extends Omit<CreateTransactionData, 'date'> {
 
 // userId is deliberately excluded: on an update, ownership is decided by the token,
 // never by the payload, so an entry can never be handed to a different user.
-type UpdateTransactionData = Partial<Omit<CreateTransactionData, 'userId'>>
+type UpdateTransactionData = Partial<Omit<CreateTransactionData, 'userId'>> & {
+  expectedRevision?: number
+}
 
 function normalizeDescription(value?: string): string {
   return (value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
@@ -201,11 +203,23 @@ export async function updateTransaction(
   data: UpdateTransactionData,
 ) {
   const query = ownedTransactionQuery(id, userId)
-  if (!query) return null
+  if (!query) return { transaction: null, conflict: null }
 
+  const { expectedRevision, ...fields } = data
   const transaction = await Transaction.findOneAndUpdate(
-    { ...query, archivedAt: null },
-    { $set: data },
+    {
+      ...query,
+      archivedAt: null,
+      ...(expectedRevision !== undefined
+        ? {
+            $or: [
+              { revision: expectedRevision },
+              ...(expectedRevision === 0 ? [{ revision: { $exists: false } }] : []),
+            ],
+          }
+        : {}),
+    },
+    { $set: fields, $inc: { revision: 1 } },
     { new: true, runValidators: true },
   ).exec()
 
@@ -218,11 +232,18 @@ export async function updateTransaction(
       description: transaction.description,
       occurredAt: new Date(),
       transactionId: String(transaction._id),
-      metadata: { changedFields: Object.keys(data) },
+      metadata: { changedFields: Object.keys(fields) },
     })
   }
 
-  return transaction
+  if (transaction || expectedRevision === undefined) {
+    return { transaction, conflict: null }
+  }
+
+  const current = await Transaction.findOne(query).exec()
+  return current
+    ? { transaction: null, conflict: current }
+    : { transaction: null, conflict: null }
 }
 
 export async function deleteTransaction(id: string, userId: string) {
@@ -237,6 +258,7 @@ export async function deleteTransaction(id: string, userId: string) {
         archivedBy: new mongoose.Types.ObjectId(userId),
         archiveReason: 'User archived transaction',
       },
+      $inc: { revision: 1 },
     },
     { new: true },
   ).exec()
@@ -275,6 +297,7 @@ export async function restoreTransaction(id: string, userId: string) {
             archivedBy: null,
             archiveReason: null,
           },
+          $inc: { revision: 1 },
         },
         { new: true, runValidators: true, session },
       ).exec()

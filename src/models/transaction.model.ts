@@ -9,6 +9,7 @@ export type TransactionType = 'income' | 'expense';
 export interface ITransaction extends Document {
   userId: mongoose.Types.ObjectId
   clientId?: string
+  revision: number
   type: TransactionType;
   amountMinor: number;
   currency: string;
@@ -34,6 +35,11 @@ const transactionSchema = new Schema<ITransaction>(
       type: String,
       trim: true,
       maxlength: 100,
+    },
+    revision: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     type: {
       type: String,
